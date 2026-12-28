@@ -36,7 +36,10 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 
 
 def default_path() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or os.path.join(Path.home(), ".local", "share")
+    base = os.environ.get("XDG_DATA_HOME")
+    if not base and os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.join(Path.home(), "AppData", "Roaming")
+    base = base or os.path.join(Path.home(), ".local", "share")
     p = Path(base) / "pargar"
     p.mkdir(parents=True, exist_ok=True)
     return p / "journal.db"

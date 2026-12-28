@@ -1,13 +1,14 @@
 """نقطهٔ شروع برنامهٔ پرگار."""
 from __future__ import annotations
 
+import os
 import sys
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
 from .core.journal import Journal  # noqa: E402
@@ -44,6 +45,9 @@ class PargarApp(Adw.Application):
             self.state_obj = AppState()
             win = MainWindow(self, self.state_obj)
         win.present()
+        if os.environ.get("PARGAR_SELFTEST"):
+            # برای آزمون خودکار نسخهٔ بسته‌بندی‌شده: چند ثانیه باز بماند و ببندد
+            GLib.timeout_add_seconds(4, lambda: (self.quit(), False)[1])
 
     def do_shutdown(self):
         if self.state_obj:

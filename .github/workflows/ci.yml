@@ -45,10 +45,57 @@ jobs:
           manifest-path: io.github.Arian_Rostaei.Pargar.yml
           cache-key: flatpak-builder-${{ github.sha }}
 
+  windows:
+    name: ساخت نسخهٔ ویندوز
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            zip
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-python-pytest
+            mingw-w64-ucrt-x86_64-pyinstaller
+            mingw-w64-ucrt-x86_64-pyinstaller-hooks-contrib
+      - name: آزمون هسته
+        run: python -m pytest -q tests
+      - name: آزمون رابط و عکس در ویندوز
+        run: python tests/smoke_ui.py screenshots-windows
+      - name: بسته‌بندی با PyInstaller
+        run: |
+          cp bin/pargar pargar_launcher.py
+          pyinstaller --noconfirm --windowed --name Pargar --icon data/pargar.ico \
+            --paths . --collect-submodules pargar pargar_launcher.py
+      - name: آزمون اجرای فایل exe
+        run: |
+          export PARGAR_SELFTEST=1
+          timeout 90 ./dist/Pargar/Pargar.exe
+          echo "exe exit code: $?"
+      - name: ساخت زیپ
+        run: |
+          cd dist && zip -qr ../Pargar-windows-x64.zip Pargar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pargar-windows
+          path: Pargar-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-windows
+          path: screenshots-windows/
+
   release:
     name: انتشار نسخه
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, flatpak]
+    needs: [tests, flatpak, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -56,4 +103,6 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: "*.flatpak"
+          files: |
+            *.flatpak
+            *.zip
