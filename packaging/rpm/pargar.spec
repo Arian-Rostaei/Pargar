@@ -1,5 +1,5 @@
 Name:           pargar
-Version:        %{?pargar_version}%{!?pargar_version:0.1.2}
+Version:        %{?pargar_version}%{!?pargar_version:0.1.3}
 Release:        1%{?dist}
 Summary:        Options calculator and trade journal for the Tehran Stock Exchange
 License:        GPL-3.0-or-later

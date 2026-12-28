@@ -34,13 +34,13 @@
 فایل `pargar_*_all.deb` را از [Releases](https://github.com/Arian-Rostaei/Pargar/releases) بگیرید:
 
 ```bash
-sudo apt install ./pargar_0.1.2_all.deb
+sudo apt install ./pargar_0.1.3_all.deb
 ```
 
 ### فدورا
 
 ```bash
-sudo dnf install ./pargar-0.1.2-1.fc45.noarch.rpm
+sudo dnf install ./pargar-0.1.3-1.fc45.noarch.rpm
 ```
 
 ### آرچ
