@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2ec27e"/>
+      <stop offset="1" stop-color="#1c8a5a"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="12" width="112" height="108" rx="22" fill="#14613f"/>
+  <rect x="8" y="8" width="112" height="108" rx="22" fill="url(#bg)"/>
+  <!-- منحنی سود و زیان -->
+  <path d="M22 86 H58 L94 44 H108" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- کمان پرگار -->
+  <path d="M30 96 A44 44 0 0 1 98 96" fill="none" stroke="#ffffff" stroke-width="4" stroke-dasharray="3 7" stroke-linecap="round"/>
+  <!-- بازوها -->
+  <path d="M64 26 L40 96" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+  <path d="M64 26 L88 96" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+  <path d="M52 64 H76" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="64" cy="26" r="8" fill="#f6d32d" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="88" cy="96" r="4" fill="#f6d32d"/>
+</svg>

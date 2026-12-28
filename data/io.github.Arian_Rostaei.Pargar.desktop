@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Pargar
+Name[fa]=پرگار
+Comment=Options calculator and trade journal for the Tehran Stock Exchange
+Comment[fa]=محاسبه و حساب‌وکتاب اختیار معامله در بورس تهران
+Exec=pargar
+Icon=io.github.Arian_Rostaei.Pargar
+Terminal=false
+Type=Application
+Categories=Office;Finance;
+Keywords=options;black-scholes;greeks;bourse;tse;آپشن;اختیار;بورس;
+StartupNotify=true

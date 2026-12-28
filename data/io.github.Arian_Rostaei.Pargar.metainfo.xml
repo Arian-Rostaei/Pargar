@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Arian_Rostaei.Pargar</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Pargar</name>
+  <name xml:lang="fa">پرگار</name>
+  <summary>Options calculator and trade journal for Iranian markets</summary>
+  <summary xml:lang="fa">محاسبه و حساب‌وکتاب اختیار معامله در بورس تهران</summary>
+  <developer id="io.github.arian_rostaei">
+    <name>Arian Rostaei</name>
+    <name xml:lang="fa">آرین روستائی</name>
+  </developer>
+  <description>
+    <p>Pargar is an offline toolkit for traders of stock options on the Tehran Stock Exchange and Iran Fara Bourse. All prices are in rials and dates are in the Solar Hijri calendar.</p>
+    <p xml:lang="fa">پرگار ابزاری آفلاین برای معامله‌گران اختیار معاملهٔ بورس تهران و فرابورس است. همهٔ قیمت‌ها به ریال و تاریخ‌ها شمسی است.</p>
+    <ul>
+      <li>Black-Scholes price, Greeks and implied volatility</li>
+      <li>Multi-leg strategy builder with a profit and loss chart</li>
+      <li>Seller margin with the exchange's own formula</li>
+      <li>Trading and exercise fees, delivery tax and breakeven</li>
+      <li>Trade journal with open positions and realized profit after fees</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.Arian_Rostaei.Pargar.desktop</launchable>
+  <url type="homepage">https://github.com/Arian-Rostaei/pargar</url>
+  <url type="bugtracker">https://github.com/Arian-Rostaei/pargar/issues</url>
+  <url type="vcs-browser">https://github.com/Arian-Rostaei/pargar</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <categories>
+    <category>Office</category>
+    <category>Finance</category>
+  </categories>
+  <releases>
+    <release version="0.1.0" date="2026-12-28">
+      <description>
+        <p>First release: calculator, strategy builder, margin, fees and trade journal.</p>
+      </description>
+    </release>
+  </releases>
+</component>

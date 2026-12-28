@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    name: آزمون‌ها و عکس صفحه‌ها
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: نصب وابستگی‌ها
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb python3-pytest fonts-noto-core
+          sudo apt-get install -y fonts-vazirmatn || true
+      - name: آزمون هسته
+        run: python3 -m pytest -q tests
+      - name: آزمون رابط و عکس
+        run: xvfb-run -a python3 tests/smoke_ui.py screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
+
+  flatpak:
+    name: ساخت فلت‌پک
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: pargar.flatpak
+          manifest-path: io.github.Arian_Rostaei.Pargar.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+
+  release:
+    name: انتشار نسخه
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [tests, flatpak]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: "*.flatpak"

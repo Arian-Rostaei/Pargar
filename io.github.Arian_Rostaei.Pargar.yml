@@ -1,0 +1,24 @@
+id: io.github.Arian_Rostaei.Pargar
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: pargar
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+modules:
+  - name: pargar
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 bin/pargar /app/bin/pargar
+      - mkdir -p /app/share/pargar
+      - cp -r pargar /app/share/pargar/
+      - find /app/share/pargar -name '__pycache__' -prune -exec rm -rf {} +
+      - install -Dm644 data/io.github.Arian_Rostaei.Pargar.desktop /app/share/applications/io.github.Arian_Rostaei.Pargar.desktop
+      - install -Dm644 data/io.github.Arian_Rostaei.Pargar.metainfo.xml /app/share/metainfo/io.github.Arian_Rostaei.Pargar.metainfo.xml
+      - install -Dm644 data/icons/io.github.Arian_Rostaei.Pargar.svg /app/share/icons/hicolor/scalable/apps/io.github.Arian_Rostaei.Pargar.svg
+    sources:
+      - type: dir
+        path: .
