@@ -40,6 +40,11 @@
     <category>Finance</category>
   </categories>
   <releases>
+    <release version="0.1.2" date="2026-12-28">
+      <description>
+        <p>Packages for Debian, Ubuntu, Fedora and Arch, and a Flatpak repository.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-28">
       <description>
         <p>Windows build, clearer signs for profit and loss.</p>

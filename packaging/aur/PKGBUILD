@@ -1,0 +1,16 @@
+# Maintainer: Arian Rostaei <Arian-Rostaei at users dot noreply dot github dot com>
+pkgname=pargar
+pkgver=0.1.2
+pkgrel=1
+pkgdesc="Options calculator and trade journal for the Tehran Stock Exchange (Persian)"
+arch=('any')
+url="https://github.com/Arian-Rostaei/Pargar"
+license=('GPL-3.0-or-later')
+depends=('python' 'python-gobject' 'gtk4' 'libadwaita')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "Pargar-$pkgver"
+  sh packaging/install-tree.sh "$pkgdir" /usr
+}

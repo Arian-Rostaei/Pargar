@@ -91,10 +91,115 @@ jobs:
           name: screenshots-windows
           path: screenshots-windows/
 
+  deb:
+    name: بستهٔ دبیان و اوبونتو
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ساخت deb
+        run: |
+          VER=$(python3 -c "import re;print(re.search(r'\"(.+)\"',open('pargar/__init__.py').read()).group(1))")
+          sh packaging/build-deb.sh "$VER"
+      - name: نصب و اجرای آزمایشی
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./pargar_*_all.deb xvfb
+          export PARGAR_SELFTEST=1 XDG_DATA_HOME=$(mktemp -d)
+          timeout 90 xvfb-run -a pargar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pargar-deb
+          path: pargar_*_all.deb
+
+  rpm:
+    name: بستهٔ فدورا
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ساخت rpm
+        run: |
+          dnf -y install rpm-build tar python3 xorg-x11-server-Xvfb
+          dnf -y install xvfb-run || true
+          VER=$(python3 -c "import re;print(re.search(r'\"(.+)\"',open('pargar/__init__.py').read()).group(1))")
+          mkdir -p ~/rpmbuild/SOURCES
+          tar czf ~/rpmbuild/SOURCES/pargar-$VER.tar.gz --exclude=.git --transform "s,^\.,pargar-$VER," .
+          rpmbuild -ba --define "pargar_version $VER" packaging/rpm/pargar.spec
+          cp ~/rpmbuild/RPMS/noarch/pargar-*.rpm .
+      - name: نصب و اجرای آزمایشی
+        run: |
+          dnf -y install ./pargar-*.noarch.rpm
+          export PARGAR_SELFTEST=1 XDG_DATA_HOME=$(mktemp -d)
+          timeout 90 xvfb-run -a pargar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pargar-rpm
+          path: pargar-*.noarch.rpm
+
+  arch:
+    name: آزمون PKGBUILD در آرچ
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ساخت با makepkg
+        run: |
+          pacman -Syu --noconfirm --needed base-devel python python-gobject gtk4 libadwaita xorg-server-xvfb
+          useradd -m builder
+          VER=$(sed -n 's/^pkgver=//p' packaging/aur/PKGBUILD)
+          mkdir -p /tmp/b && cp packaging/aur/PKGBUILD /tmp/b/
+          tar czf /tmp/b/pargar-$VER.tar.gz --exclude=.git --transform "s,^\.,Pargar-$VER," .
+          sed -i 's|^source=.*|source=("pargar-$pkgver.tar.gz")|' /tmp/b/PKGBUILD
+          chown -R builder /tmp/b
+          cd /tmp/b && su builder -c "makepkg --noconfirm"
+          pacman -U --noconfirm /tmp/b/pargar-*.pkg.tar.zst
+      - name: اجرای آزمایشی
+        run: |
+          export PARGAR_SELFTEST=1 XDG_DATA_HOME=$(mktemp -d)
+          timeout 90 xvfb-run -a pargar
+      - name: ساخت .SRCINFO
+        run: |
+          cp packaging/aur/PKGBUILD /tmp/srcinfo/ 2>/dev/null || (mkdir -p /tmp/srcinfo && cp packaging/aur/PKGBUILD /tmp/srcinfo/)
+          chown -R builder /tmp/srcinfo
+          cd /tmp/srcinfo && su builder -c "makepkg --printsrcinfo > .SRCINFO"
+          cat .SRCINFO
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aur-files
+          path: |
+            /tmp/srcinfo/PKGBUILD
+            /tmp/srcinfo/.SRCINFO
+          include-hidden-files: true
+
+  flatpak-repo:
+    name: مخزن فلت‌پک (GitHub Pages)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: ساخت مخزن
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+            --repo=repo --default-branch=stable build-dir io.github.Arian_Rostaei.Pargar.yml
+          flatpak build-update-repo --generate-static-deltas --title="Pargar" repo
+          mkdir -p site && cp -r repo site/repo
+          cp web/index.html site/
+          cp data/icons/io.github.Arian_Rostaei.Pargar.svg site/
+          touch site/.nojekyll
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
+          force_orphan: true
+
   release:
     name: انتشار نسخه
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, flatpak, windows]
+    needs: [tests, flatpak, windows, deb, rpm, arch]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -105,3 +210,5 @@ jobs:
           files: |
             *.flatpak
             *.zip
+            *.deb
+            *.rpm

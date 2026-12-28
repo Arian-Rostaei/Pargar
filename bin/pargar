@@ -4,7 +4,7 @@ import sys
 
 # در فلت‌پک کد در /app/share/pargar است؛ در اجرای محلی کنار همین پوشه
 here = os.path.dirname(os.path.realpath(__file__))
-for p in ("/app/share/pargar", os.path.join(here, "..")):
+for p in ("/app/share/pargar", "/usr/share/pargar", os.path.join(here, "..")):
     if os.path.isdir(os.path.join(p, "pargar")):
         sys.path.insert(0, p)
         break
