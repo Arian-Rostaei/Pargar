@@ -18,7 +18,9 @@ def fnum(x: float | None, dec: int = 0, sign: bool = False) -> str:
     s = s.replace(",", "٬").replace(".", "٫")
     s = to_persian_digits(s)
     # عدد علامت‌دار را جدا می‌کنیم تا علامت در متن راست‌به‌چپ جابه‌جا نشود
-    return "\u2066" + s + "\u2069" if s.startswith(("-", "+")) else s
+    if s.startswith(("-", "+")):
+        return "\u2066\u200e" + s[0] + "\u200e" + s[1:] + "\u2069"
+    return s
 
 
 def frial(x: float | None, sign: bool = False) -> str:
