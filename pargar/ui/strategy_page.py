@@ -32,7 +32,7 @@ class StrategyPage(Gtk.Box):
         self.spot = num_row("قیمت سهم پایه", "10000", u)
         self.days = num_row("روز تا سررسید", "30", u)
         self.vol = num_row("نوسان سالانه (٪)", "40", u)
-        self.rate = num_row("نرخ بهره (٪)", str(app_state.rate_pct), u)
+        self.rate = num_row("نرخ بهره (٪)", f"{app_state.rate_pct:g}", u)
         self.market = choice_row("بازار", MARKET_NAMES, u)
         self.fund = switch_row("دارایی پایه صندوق است", "مالیات تسویهٔ فیزیکی ندارد", u)
         for w in (self.spot, self.days, self.vol, self.rate, self.market, self.fund):

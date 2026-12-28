@@ -36,7 +36,7 @@ class CalcPage(Adw.PreferencesPage):
         self.expiry = text_row("تاریخ سررسید (شمسی، اختیاری)", "", u)
         self.days = num_row("روز تا سررسید", "30", u)
         self.vol = num_row("نوسان سالانه (٪)", "40", u)
-        self.rate = num_row("نرخ بهرهٔ بدون ریسک (٪)", str(app_state.rate_pct), u)
+        self.rate = num_row("نرخ بهرهٔ بدون ریسک (٪)", f"{app_state.rate_pct:g}", u)
         self.market = num_row("قیمت بازار قرارداد (اختیاری، برای نوسان ضمنی)", "", u)
         for w in (self.kind, self.spot, self.strike, self.expiry, self.days, self.vol, self.rate, self.market):
             g.add(w)

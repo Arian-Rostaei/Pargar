@@ -16,7 +16,9 @@ def fnum(x: float | None, dec: int = 0, sign: bool = False) -> str:
         return "نامحدود"
     s = f"{x:+,.{dec}f}" if sign else f"{x:,.{dec}f}"
     s = s.replace(",", "٬").replace(".", "٫")
-    return "\u200e" + to_persian_digits(s) if s.startswith(("-", "+")) else to_persian_digits(s)
+    s = to_persian_digits(s)
+    # عدد علامت‌دار را جدا می‌کنیم تا علامت در متن راست‌به‌چپ جابه‌جا نشود
+    return "\u2066" + s + "\u2069" if s.startswith(("-", "+")) else s
 
 
 def frial(x: float | None, sign: bool = False) -> str:
