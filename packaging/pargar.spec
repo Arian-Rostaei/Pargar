@@ -1,8 +1,10 @@
 # -*- mode: python -*-
 # ساخت نسخهٔ ویندوز با PyInstaller (در محیط MSYS2 UCRT64)
 import os
+import sys
 
 root = os.path.abspath(os.path.join(SPECPATH, ".."))
+sys.path.insert(0, root)
 
 a = Analysis(
     [os.path.join(root, "pargar_launcher.py")],
@@ -23,7 +25,22 @@ exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
     name="Pargar",
-    icon=os.path.join(root, "data", "pargar.ico"),
+    icon=os.path.join(root, "data", "pargar.png" if sys.platform == "darwin" else "pargar.ico"),
     console=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="Pargar")
+
+if sys.platform == "darwin":
+    from pargar import __version__
+    app = BUNDLE(
+        coll,
+        name="Pargar.app",
+        icon=os.path.join(root, "data", "pargar.png"),
+        bundle_identifier="io.github.Arian_Rostaei.Pargar",
+        info_plist={
+            "CFBundleDisplayName": "Pargar",
+            "CFBundleShortVersionString": __version__,
+            "NSHighResolutionCapable": True,
+            "LSMinimumSystemVersion": "13.0",
+        },
+    )

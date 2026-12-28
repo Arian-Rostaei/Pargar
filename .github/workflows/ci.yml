@@ -91,6 +91,44 @@ jobs:
           name: screenshots-windows
           path: screenshots-windows/
 
+  macos:
+    name: ساخت نسخهٔ مک
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: نصب GTK و پایتون از Homebrew
+        run: |
+          brew install gtk4 libadwaita pygobject3 adwaita-icon-theme
+          PY=""
+          for p in $(ls -d $(brew --prefix)/opt/python@3.*/bin/python3.* 2>/dev/null | grep -v config); do
+            if "$p" -c "import gi" 2>/dev/null; then PY="$p"; fi
+          done
+          echo "PY=$PY" >> $GITHUB_ENV
+          "$PY" -m pip install --break-system-packages pyinstaller pillow pytest
+      - name: آزمون هسته
+        run: $PY -m pytest -q tests
+      - name: آزمون رابط و عکس در مک
+        run: GSK_RENDERER=cairo $PY tests/smoke_ui.py screenshots-macos
+      - name: بسته‌بندی
+        run: |
+          cp bin/pargar pargar_launcher.py
+          $PY -m PyInstaller --noconfirm packaging/pargar.spec
+      - name: آزمون اجرای برنامه
+        run: |
+          export PARGAR_SELFTEST=1 GSK_RENDERER=cairo
+          $PY -c "import subprocess,sys;sys.exit(subprocess.run(['./dist/Pargar.app/Contents/MacOS/Pargar'],timeout=90).returncode)"
+      - name: ساخت زیپ
+        run: cd dist && ditto -c -k --keepParent Pargar.app ../Pargar-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pargar-macos
+          path: Pargar-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-macos
+          path: screenshots-macos/
+
   deb:
     name: بستهٔ دبیان و اوبونتو
     runs-on: ubuntu-24.04
@@ -200,7 +238,7 @@ jobs:
   release:
     name: انتشار نسخه
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, flatpak, windows, deb, rpm, arch]
+    needs: [tests, flatpak, windows, macos, deb, rpm, arch]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
