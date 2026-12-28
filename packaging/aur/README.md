@@ -8,7 +8,7 @@ git clone ssh://aur@aur.archlinux.org/pargar.git aur-pargar
 cp PKGBUILD .SRCINFO aur-pargar/
 cd aur-pargar
 git add PKGBUILD .SRCINFO
-git commit -m "Initial import: pargar 0.1.2"
+git commit -m "Initial import: pargar 0.1.3"
 git push
 ```
 

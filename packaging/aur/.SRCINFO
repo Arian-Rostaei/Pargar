@@ -1,6 +1,6 @@
 pkgbase = pargar
 	pkgdesc = Options calculator and trade journal for the Tehran Stock Exchange (Persian)
-	pkgver = 0.1.2
+	pkgver = 0.1.3
 	pkgrel = 1
 	url = https://github.com/Arian-Rostaei/Pargar
 	arch = any
@@ -9,7 +9,7 @@ pkgbase = pargar
 	depends = python-gobject
 	depends = gtk4
 	depends = libadwaita
-	source = pargar-0.1.2.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v0.1.2.tar.gz
-	sha256sums = 990e36a9ba4de46cf6315b248372fb154b16e6f46ff3a9e2a9e21cbf59e9e9a8
+	source = pargar-0.1.3.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v0.1.3.tar.gz
+	sha256sums = 8dbfaa5a560979b2d4903be38991bdef008c5a4b5366b68cd426f5c666719321
 
 pkgname = pargar
