@@ -150,7 +150,7 @@ jobs:
           VER=$(sed -n 's/^pkgver=//p' packaging/aur/PKGBUILD)
           mkdir -p /tmp/b && cp packaging/aur/PKGBUILD /tmp/b/
           tar czf /tmp/b/pargar-$VER.tar.gz --exclude=.git --transform "s,^\.,Pargar-$VER," .
-          sed -i 's|^source=.*|source=("pargar-$pkgver.tar.gz")|' /tmp/b/PKGBUILD
+          sed -i 's|^source=.*|source=("pargar-$pkgver.tar.gz")|; s|^sha256sums=.*|sha256sums=("SKIP")|' /tmp/b/PKGBUILD
           chown -R builder /tmp/b
           cd /tmp/b && su builder -c "makepkg --noconfirm"
           pacman -U --noconfirm /tmp/b/pargar-*.pkg.tar.zst
