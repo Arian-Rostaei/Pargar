@@ -152,3 +152,32 @@ def test_journal_flip_direction(tmp_path):
     assert p.net_qty == -2
     assert p.realized == pytest.approx(100_000)
     assert p.cost == pytest.approx(-400_000)
+
+
+def test_pnl_matrix_shape_and_expiry_column():
+    legs = [strategy.Leg("call", "long", 10000, 500, 1000, 1)]
+    m = strategy.pnl_matrix(legs, 10000, 30, 0.3, 0.4, step_pct=5, n_each_side=4, n_cols=5)
+    assert len(m.prices) == 9 and len(m.days_left) == 5
+    assert m.days_left[0] == 30 and m.days_left[-1] == 0
+    assert m.prices[0] > m.prices[-1]
+    # ستون سررسید باید با منحنی سررسید یکی باشد
+    for s, row in zip(m.prices, m.values):
+        assert abs(row[-1] - strategy.leg_pnl_expiry(legs[0], s)) < 1e-6
+    # کال خریده: با بالا رفتن قیمت، سود بیشتر
+    col0 = [row[0] for row in m.values]
+    assert col0 == sorted(col0, reverse=True)
+
+
+def test_stats_probability_and_move():
+    # کال خریده در قیمت: احتمال سود کمتر از ۵۰٪ است (باید پرمیوم را جبران کند)
+    legs = [strategy.Leg("call", "long", 10000, 500, 1, 1000)]
+    st = strategy.stats(legs, 10000, 30, 0.3, 0.4)
+    assert 0.2 < st.prob_profit < 0.5
+    assert abs(st.move_1sd - 10000 * 0.4 * math.sqrt(30 / 365)) < 1e-6
+    assert st.risk_reward is None  # سود نامحدود
+    # آیرون کاندور: سود و زیان هر دو محدود
+    ic = [strategy.Leg("put", "long", 8000, 50, 1, 1000), strategy.Leg("put", "short", 9000, 200, 1, 1000),
+          strategy.Leg("call", "short", 11000, 200, 1, 1000), strategy.Leg("call", "long", 12000, 50, 1, 1000)]
+    st2 = strategy.stats(ic, 10000, 30, 0.3, 0.4)
+    assert st2.risk_reward is not None and st2.risk_reward > 0
+    assert 0.3 < st2.prob_profit < 0.95

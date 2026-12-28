@@ -7,7 +7,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk  # noqa: E402
 
-from ..core import pricing, strategy  # noqa: E402
+import datetime as dt  # noqa: E402
+
+from ..core import jalali, pricing, strategy  # noqa: E402
 from ..core.strategy import Leg  # noqa: E402
 from .chart import PayoffChart  # noqa: E402
 from .common import choice_row, fnum, frial, num_row, out_row, read, switch_row  # noqa: E402
@@ -58,12 +60,35 @@ class StrategyPage(Gtk.Box):
         page.add(lg)
 
         cg = Adw.PreferencesGroup(title="نمودار سود و زیان",
-                                  description="خط پر: سررسید با همهٔ هزینه‌ها · خط‌چین آبی: امروز (بلک‌شولز)")
+                                  description="خط پر: سررسید با همهٔ هزینه‌ها · خط‌چین آبی: امروز (بلک‌شولز) · نوار آبی: حرکت مورد انتظار")
         self.chart = PayoffChart()
         frame = Gtk.Frame()
         frame.set_child(self.chart)
         cg.add(frame)
         page.add(cg)
+
+        # ماتریس سود و زیان
+        mg = Adw.PreferencesGroup(title="ماتریس سود و زیان",
+                                  description="قیمت سهم پایه در برابر زمان؛ ستون آخر سررسید با همهٔ هزینه‌ها")
+        mbar = Gtk.Box(spacing=6)
+        self.m_step = Gtk.DropDown.new_from_strings(["گام ۲٪", "گام ۵٪", "گام ۱۰٪"])
+        self.m_step.set_selected(1)
+        self.m_step.connect("notify::selected", lambda *_: self.recalc())
+        mexp = Gtk.Button(icon_name="document-save-symbolic", tooltip_text="ذخیرهٔ ماتریس (CSV)")
+        mexp.add_css_class("flat")
+        mexp.connect("clicked", self.on_export_matrix)
+        mbar.append(self.m_step)
+        mbar.append(mexp)
+        mg.set_header_suffix(mbar)
+        self.m_grid = Gtk.Grid(column_spacing=4, row_spacing=4)
+        self.m_grid.set_margin_top(6)
+        self.m_grid.set_margin_bottom(6)
+        msc = Gtk.ScrolledWindow(vscrollbar_policy=Gtk.PolicyType.NEVER)
+        msc.set_child(self.m_grid)
+        msc.set_propagate_natural_height(True)
+        mg.add(msc)
+        page.add(mg)
+        self.matrix = None
 
         sg = Adw.PreferencesGroup(title="خلاصهٔ موقعیت")
         self.o_net = out_row("پرمیوم خالص")
@@ -71,11 +96,16 @@ class StrategyPage(Gtk.Box):
         self.o_maxp = out_row("بیشترین سود در سررسید")
         self.o_maxl = out_row("بیشترین زیان در سررسید")
         self.o_be = out_row("نقطه‌های سربه‌سر")
+        self.o_rr = out_row("نسبت سود به زیان")
+        self.o_pop = out_row("احتمال سود در سررسید")
+        self.o_ev = out_row("سود و زیان مورد انتظار")
+        self.o_move = out_row("حرکت مورد انتظار تا سررسید (۱σ)")
         self.o_delta = out_row("دلتای کل (معادل سهم)")
         self.o_theta = out_row("تتای کل (ریال در روز)")
         self.o_vega = out_row("وگای کل (ریال برای ۱٪ نوسان)")
-        for w in (self.o_net, self.o_fees, self.o_maxp, self.o_maxl, self.o_be,
-                  self.o_delta, self.o_theta, self.o_vega):
+        self.out_rows = (self.o_net, self.o_fees, self.o_maxp, self.o_maxl, self.o_be, self.o_rr,
+                         self.o_pop, self.o_ev, self.o_move, self.o_delta, self.o_theta, self.o_vega)
+        for w in self.out_rows:
             sg.add(w)
         page.add(sg)
         self.rebuild_list()
@@ -177,13 +207,13 @@ class StrategyPage(Gtk.Box):
 
     # --- محاسبه
     def recalc(self):
-        if not hasattr(self, "chart"):
+        if not hasattr(self, "out_rows"):
             return
         if not self.legs:
             self.chart.set_data([], [], None)
-            for r in (self.o_net, self.o_fees, self.o_maxp, self.o_maxl, self.o_be,
-                      self.o_delta, self.o_theta, self.o_vega):
+            for r in self.out_rows:
                 r.value.set_label("—")
+            self.fill_matrix(None)
             return
         try:
             spot, days, vol, r, mk, fund = self.params()
@@ -192,8 +222,9 @@ class StrategyPage(Gtk.Box):
         lo, hi = strategy.price_range(self.legs, spot)
         exp = strategy.curve(self.legs, lo, hi, market=mk, fund=fund)
         today = strategy.curve(self.legs, lo, hi, today=True, days=days, r=r, vol=vol, market=mk) if days > 0 else []
-        self.chart.set_data(exp, today, spot)
         s = strategy.summarize(self.legs, spot, days, r, vol, mk, fund)
+        st = strategy.stats(self.legs, spot, days, r, vol, mk, fund, summary=s)
+        self.chart.set_data(exp, today, spot, st.range_1sd if days > 0 else None)
         self.o_net.value.set_label(frial(s.net_premium, sign=True, pos='دریافتی', neg='پرداختی'))
         self.o_fees.value.set_label(frial(s.total_fees_open))
         self.o_maxp.value.set_label(frial(s.max_profit))
@@ -202,3 +233,63 @@ class StrategyPage(Gtk.Box):
         self.o_delta.value.set_label(fnum(s.delta, 0))
         self.o_theta.value.set_label(fnum(s.theta_day))
         self.o_vega.value.set_label(fnum(s.vega_pct))
+        self.o_rr.value.set_label("نامحدود" if st.risk_reward is None else f"۱ به {fnum(st.risk_reward, 2)}" if st.risk_reward > 0 else "بدون سود")
+        self.o_pop.value.set_label(f"{fnum(st.prob_profit * 100, 1)}٪")
+        self.o_ev.value.set_label(frial(st.expected_pnl, sign=True))
+        self.o_move.value.set_label(f"±{fnum(st.move_1sd)} ({fnum(st.range_1sd[0])} تا {fnum(st.range_1sd[1])})")
+        step = (2.0, 5.0, 10.0)[self.m_step.get_selected()]
+        self.fill_matrix(strategy.pnl_matrix(self.legs, spot, days, r, vol, mk, fund, step_pct=step))
+
+    # --- ماتریس
+    def fill_matrix(self, m):
+        self.matrix = m
+        while (c := self.m_grid.get_first_child()) is not None:
+            self.m_grid.remove(c)
+        if m is None:
+            self.m_grid.attach(Gtk.Label(label="پایه‌ای اضافه کنید", css_classes=["dim-label"]), 0, 0, 1, 1)
+            return
+        today = dt.date.today()
+        head = Gtk.Label(label="قیمت پایه", css_classes=["pnl-head"], xalign=0)
+        self.m_grid.attach(head, 0, 0, 1, 1)
+        for j, d in enumerate(m.days_left):
+            if d <= 0:
+                t = "سررسید"
+            elif j == 0:
+                t = f"امروز ({fnum(d)} روز)"
+            else:
+                t = f"{fnum(d)} روز مانده"
+            date = jalali.fmt(today + dt.timedelta(days=round(m.days_left[0] - d)))
+            lbl = Gtk.Label(label=f"{t}\n{date}", css_classes=["pnl-head"], justify=Gtk.Justification.CENTER)
+            self.m_grid.attach(lbl, j + 1, 0, 1, 1)
+        peak = max((abs(v) for row in m.values for v in row), default=1) or 1
+        spot_i = len(m.prices) // 2
+        for i, (p, row) in enumerate(zip(m.prices, m.values)):
+            pct = (p / m.prices[spot_i] - 1) * 100
+            ptxt = fnum(p) + ("" if i == spot_i else f"  ({fnum(abs(pct))}٪ {'بالاتر' if pct > 0 else 'پایین‌تر'})")
+            pl = Gtk.Label(label=ptxt, css_classes=["pnl-head"] + (["pnl-spot"] if i == spot_i else []), xalign=0)
+            self.m_grid.attach(pl, 0, i + 1, 1, 1)
+            for j, v in enumerate(row):
+                f = abs(v) / peak
+                lvl = 0 if f < 0.02 else 1 if f < 0.34 else 2 if f < 0.67 else 3
+                cls = "pnl-z" if lvl == 0 else ("pnl-p" if v > 0 else "pnl-n") + str(lvl)
+                cell = Gtk.Label(label=fnum(v), css_classes=["pnl-cell", cls], hexpand=True)
+                self.m_grid.attach(cell, j + 1, i + 1, 1, 1)
+
+    def on_export_matrix(self, *_):
+        m = self.matrix
+        if m is None:
+            return
+        dlg = Gtk.FileDialog(title="ذخیرهٔ ماتریس سود و زیان", initial_name="pargar-matrix.csv")
+
+        def done(d, res):
+            try:
+                f = d.save_finish(res)
+            except Exception:
+                return
+            import csv
+            with open(f.get_path(), "w", newline="", encoding="utf-8-sig") as fh:
+                w = csv.writer(fh)
+                w.writerow(["price"] + [f"days_left_{d:g}" for d in m.days_left])
+                for p, row in zip(m.prices, m.values):
+                    w.writerow([round(p)] + [round(v) for v in row])
+        dlg.save(self.window, None, done)

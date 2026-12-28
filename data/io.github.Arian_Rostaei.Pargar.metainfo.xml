@@ -40,6 +40,11 @@
     <category>Finance</category>
   </categories>
   <releases>
+    <release version="0.2.0" date="2026-12-28">
+      <description>
+        <p>Profit and loss matrix, probability of profit, expected move, risk/reward, ten new strategy presets and the Vazirmatn font.</p>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-12-28">
       <description>
         <p>macOS build.</p>

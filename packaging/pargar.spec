@@ -9,7 +9,8 @@ sys.path.insert(0, root)
 a = Analysis(
     [os.path.join(root, "pargar_launcher.py")],
     pathex=[root],
-    hiddenimports=["pargar.main", "pargar.ui.window"],
+    hiddenimports=["pargar.main", "pargar.ui.window", "pargar.ui.fonts"],
+    datas=[(os.path.join(root, "pargar", "fonts"), os.path.join("pargar", "fonts"))],
     hooksconfig={
         "gi": {
             "module-versions": {"Gtk": "4.0", "Gdk": "4.0", "Gsk": "4.0", "Adw": "1"},

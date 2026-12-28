@@ -22,6 +22,9 @@ import datetime as dt  # noqa: E402
 from pargar.core.journal import Trade  # noqa: E402
 from pargar.main import AppState, PargarApp  # noqa: E402
 from pargar.ui.window import MainWindow  # noqa: E402
+from pargar.ui import fonts  # noqa: E402
+
+fonts.register_before_gtk()
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "screenshots"
 os.makedirs(OUT, exist_ok=True)
@@ -51,6 +54,18 @@ def shot(win, name):
     print("saved", name, w, h)
 
 
+def _find(w, cls):
+    c = w.get_first_child()
+    while c is not None:
+        if isinstance(c, cls):
+            return c
+        r = _find(c, cls)
+        if r is not None:
+            return r
+        c = c.get_next_sibling()
+    return None
+
+
 def _run(app):
     state = AppState()
     j = state.journal
@@ -75,6 +90,19 @@ def _run(app):
     if len(sp.legs) != 2:
         errors.append(f"preset legs = {len(sp.legs)}")
     shot(win, "2-strategy")
+    # پایین صفحهٔ استراتژی: ماتریس و آمار
+    sw = _find(sp, Gtk.ScrolledWindow)
+    if sw is None:
+        errors.append("no scrolled window in strategy page")
+    else:
+        adj = sw.get_vadjustment()
+        for frac, nm in ((0.62, "2b-matrix"), (1.0, "2c-stats")):
+            adj.set_value((adj.get_upper() - adj.get_page_size()) * frac)
+            pump(0.3)
+            shot(win, nm)
+        adj.set_value(0)
+    if sp.matrix is None or len(sp.matrix.values) != 9:
+        errors.append("matrix not built")
     stack.set_visible_child_name("journal")
     shot(win, "3-journal")
     stack.set_visible_child_name("margin")

@@ -37,6 +37,9 @@ class PargarApp(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
         Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL)
+        from .ui import fonts
+        fonts.register_with_pango()
+        fonts.apply_css()
 
     def do_activate(self):
         from .ui.window import MainWindow
@@ -58,17 +61,18 @@ class PargarApp(Adw.Application):
         about = Adw.AboutDialog(
             application_name="پرگار",
             application_icon=APP_ID,
-            developer_name="آرین روستائی",
             version=__version__,
             comments="محاسبه و حساب‌وکتاب اختیار معامله در بورس تهران و فرابورس",
-            website="https://github.com/Arian-Rostaei/pargar",
-            issue_url="https://github.com/Arian-Rostaei/pargar/issues",
+            website="https://github.com/Arian-Rostaei/Pargar",
+            issue_url="https://github.com/Arian-Rostaei/Pargar/issues",
             license_type=Gtk.License.GPL_3_0,
         )
         about.present(self.props.active_window)
 
 
 def main() -> int:
+    from .ui import fonts
+    fonts.register_before_gtk()
     return PargarApp().run(sys.argv)
 
 

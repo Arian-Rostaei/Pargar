@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass
 
 from . import fees as F
@@ -148,4 +150,90 @@ PRESETS = {
     "استرادل خرید": [("call", "long", 0), ("put", "long", 0)],
     "استرنگل خرید": [("call", "long", 1), ("put", "long", -1)],
     "پروانهٔ کال": [("call", "long", -1), ("call", "short", 0), ("call", "short", 0), ("call", "long", 1)],
+    "اسپرد نزولی کال": [("call", "short", -1), ("call", "long", 1)],
+    "اسپرد صعودی پوت": [("put", "short", 1), ("put", "long", -1)],
+    "استرادل فروش": [("call", "short", 0), ("put", "short", 0)],
+    "استرنگل فروش": [("call", "short", 1), ("put", "short", -1)],
+    "آیرون کاندور": [("put", "long", -2), ("put", "short", -1), ("call", "short", 1), ("call", "long", 2)],
+    "آیرون پروانه": [("put", "long", -1), ("put", "short", 0), ("call", "short", 0), ("call", "long", 1)],
+    "کالر (سهم + پوت + فروش کال)": [("stock", "long", None), ("put", "long", -1), ("call", "short", 1)],
+    "پروانهٔ پوت": [("put", "long", 1), ("put", "short", 0), ("put", "short", 0), ("put", "long", -1)],
+    "ریشیو اسپرد کال (۱×۲)": [("call", "long", 0), ("call", "short", 1), ("call", "short", 1)],
+    "ریسک ریورسال": [("put", "short", -1), ("call", "long", 1)],
 }
+
+
+@dataclass
+class Matrix:
+    prices: list[float]        # ردیف‌ها: قیمت سهم پایه (از بالا به پایین، زیاد به کم)
+    days_left: list[float]     # ستون‌ها: روزهای باقی‌مانده تا سررسید (آخری صفر)
+    values: list[list[float]]  # values[i][j]: سود و زیان کل در قیمت i و زمان j
+
+
+def pnl_matrix(legs: list[Leg], spot: float, days: float, r: float, vol: float,
+               market: str = "tse", fund: bool = False, fs: F.FeeSettings = F.DEFAULT,
+               step_pct: float = 5.0, n_each_side: int = 4, n_cols: int = 5) -> Matrix:
+    """ماتریس سود و زیان: قیمت پایه در برابر زمان.
+
+    ستون سررسید با همهٔ هزینه‌ها (کارمزد معامله، اعمال و مالیات) حساب می‌شود و
+    ستون‌های پیش از آن با بلک‌شولز و کارمزد باز کردن موقعیت.
+    """
+    prices = [spot * (1 + step_pct / 100 * k) for k in range(n_each_side, -n_each_side - 1, -1)]
+    prices = [p for p in prices if p > 0]
+    if days <= 0:
+        cols = [0.0]
+    else:
+        n = max(2, n_cols)
+        cols = [days * (n - 1 - j) / (n - 1) for j in range(n)]
+    values = []
+    for s in prices:
+        row = []
+        for d in cols:
+            if d <= 0:
+                row.append(sum(leg_pnl_expiry(l, s, market, fund, fs) for l in legs))
+            else:
+                row.append(sum(leg_pnl_today(l, s, d, r, vol, market, fs) for l in legs))
+        values.append(row)
+    return Matrix(prices, cols, values)
+
+
+@dataclass
+class Stats:
+    prob_profit: float          # احتمال سود در سررسید (۰ تا ۱)
+    move_1sd: float             # حرکت مورد انتظار یک انحراف معیار تا سررسید (ریال)
+    range_1sd: tuple[float, float]
+    risk_reward: float | None   # بیشترین سود تقسیم بر بیشترین زیان؛ None اگر یکی نامحدود باشد
+    expected_pnl: float         # میانگین سود و زیان در سررسید با توزیع لگ‌نرمال
+
+
+def stats(legs: list[Leg], spot: float, days: float, r: float, vol: float,
+          market: str = "tse", fund: bool = False, fs: F.FeeSettings = F.DEFAULT,
+          summary: "Summary | None" = None) -> Stats:
+    """آمار احتمالاتی موقعیت با فرض توزیع لگ‌نرمال قیمت (مثل ابزارهای خارجی)."""
+    t = max(days, 0) / 365
+    sd = vol * math.sqrt(t)
+    move = spot * sd
+    rng = (spot * math.exp(-sd), spot * math.exp(sd))
+    if t <= 0 or vol <= 0:
+        v = sum(leg_pnl_expiry(l, spot, market, fund, fs) for l in legs)
+        pp, ev = (1.0 if v > 0 else 0.0), v
+    else:
+        mu = math.log(spot) + (r - vol * vol / 2) * t
+        n = 1201
+        pp = ev = tot = 0.0
+        for i in range(n):
+            z = -6 + 12 * i / (n - 1)
+            w = math.exp(-z * z / 2)
+            s_t = math.exp(mu + sd * z)
+            v = sum(leg_pnl_expiry(l, s_t, market, fund, fs) for l in legs)
+            tot += w
+            ev += w * v
+            if v > 0:
+                pp += w
+        pp /= tot
+        ev /= tot
+    sm = summary or summarize(legs, spot, days, r, vol, market, fund, fs)
+    rr = None
+    if sm.max_profit is not None and sm.max_loss is not None and sm.max_loss < 0:
+        rr = sm.max_profit / abs(sm.max_loss)
+    return Stats(pp, move, rng, rr, ev)

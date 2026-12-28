@@ -44,9 +44,10 @@ class PayoffChart(Gtk.Widget):
         self.expiry: list[tuple[float, float]] = []
         self.today: list[tuple[float, float]] = []
         self.spot: float | None = None
+        self.band: tuple[float, float] | None = None
 
-    def set_data(self, expiry, today, spot):
-        self.expiry, self.today, self.spot = expiry, today, spot
+    def set_data(self, expiry, today, spot, band=None):
+        self.expiry, self.today, self.spot, self.band = expiry, today, spot, band
         self.queue_draw()
 
     # --- رسم
@@ -97,6 +98,13 @@ class PayoffChart(Gtk.Widget):
         def Y(v):
             return PAD_T + (y1 - v) / (y1 - y0) * ph
 
+        # بازهٔ حرکت مورد انتظار (یک انحراف معیار)
+        if self.band:
+            a, b = max(self.band[0], x0), min(self.band[1], x1)
+            if b > a:
+                r = Graphene.Rect().init(X(a), PAD_T, X(b) - X(a), ph)
+                snap.append_color(_rgba(BLUE.red, BLUE.green, BLUE.blue, 0.07), r)
+                self._text(snap, "±۱σ", (X(a) + X(b)) / 2, PAD_T + 8, BLUE, "center")
         # ناحیهٔ سود و زیان
         for (sa, va), (sb, vb) in zip(self.expiry, self.expiry[1:]):
             col = GREEN if (va + vb) / 2 >= 0 else RED
