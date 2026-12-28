@@ -39,6 +39,10 @@ flatpak install --user pargar.flatpak
 flatpak run io.github.Arian_Rostaei.Pargar
 ```
 
+### ویندوز
+
+فایل `Pargar-windows-x64.zip` را از بخش Releases دانلود کنید، از حالت فشرده دربیاورید و `Pargar.exe` را اجرا کنید. نصب لازم نیست. ویندوز ممکن است بار اول هشدار SmartScreen بدهد، چون فایل امضای دیجیتال ندارد؛ «More info» و بعد «Run anyway» را بزنید.
+
 ### اجرای مستقیم از کد
 
 نیاز: پایتون ۳، GTK 4.14 به بالا و libadwaita 1.5 به بالا.

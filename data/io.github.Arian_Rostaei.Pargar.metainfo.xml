@@ -40,6 +40,11 @@
     <category>Finance</category>
   </categories>
   <releases>
+    <release version="0.1.1" date="2026-12-28">
+      <description>
+        <p>Windows build, clearer signs for profit and loss.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-28">
       <description>
         <p>First release: calculator, strategy builder, margin, fees and trade journal.</p>
