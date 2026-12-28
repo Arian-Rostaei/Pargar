@@ -129,7 +129,8 @@ jobs:
       - name: نصب و اجرای آزمایشی
         run: |
           dnf -y install ./pargar-*.noarch.rpm
-          export PARGAR_SELFTEST=1 XDG_DATA_HOME=$(mktemp -d)
+          # کانتینر کمینه GLES ندارد؛ برای آزمون از رندر نرم‌افزاری استفاده می‌کنیم
+          export PARGAR_SELFTEST=1 XDG_DATA_HOME=$(mktemp -d) GSK_RENDERER=cairo
           timeout 90 xvfb-run -a pargar
       - uses: actions/upload-artifact@v4
         with:
