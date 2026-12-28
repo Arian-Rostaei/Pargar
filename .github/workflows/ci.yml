@@ -72,8 +72,7 @@ jobs:
       - name: بسته‌بندی با PyInstaller
         run: |
           cp bin/pargar pargar_launcher.py
-          pyinstaller --noconfirm --windowed --name Pargar --icon data/pargar.ico \
-            --paths . --collect-submodules pargar pargar_launcher.py
+          pyinstaller --noconfirm packaging/pargar.spec
       - name: آزمون اجرای فایل exe
         run: |
           export PARGAR_SELFTEST=1
