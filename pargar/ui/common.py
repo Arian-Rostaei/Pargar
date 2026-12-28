@@ -19,7 +19,7 @@ def fnum(x: float | None, dec: int = 0, sign: bool = False) -> str:
     s = to_persian_digits(s)
     # عدد علامت‌دار را جدا می‌کنیم تا علامت در متن راست‌به‌چپ جابه‌جا نشود
     if s.startswith(("-", "+")):
-        return "\u2066\u200e" + s[0] + "\u200e" + s[1:] + "\u2069"
+        return "\u200f\u2066\u200e" + s[0] + "\u200e" + s[1:] + "\u2069"
     return s
 
 
