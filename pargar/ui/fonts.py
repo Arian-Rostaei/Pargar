@@ -72,8 +72,8 @@ window, dialog, popover, label, entry, text, button, spinbutton, row, tooltip {{
   font-family: "{FAMILY}", sans-serif;
 }}
 .numeric {{ font-feature-settings: "tnum"; }}
-.pnl-cell {{ padding: 6px 10px; border-radius: 6px; font-feature-settings: "tnum"; }}
-.pnl-head {{ padding: 6px 10px; font-weight: 600; opacity: 0.75; }}
+.pnl-cell {{ padding: 5px 8px; border-radius: 6px; font-feature-settings: "tnum"; }}
+.pnl-head {{ padding: 4px 6px; font-weight: 600; opacity: 0.75; }}
 .pnl-spot {{ font-weight: 700; }}
 .pnl-p3 {{ background: alpha(#26a269, 0.55); }}
 .pnl-p2 {{ background: alpha(#26a269, 0.35); }}

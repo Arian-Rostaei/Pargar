@@ -236,7 +236,7 @@ class StrategyPage(Gtk.Box):
         self.o_rr.value.set_label("نامحدود" if st.risk_reward is None else f"۱ به {fnum(st.risk_reward, 2)}" if st.risk_reward > 0 else "بدون سود")
         self.o_pop.value.set_label(f"{fnum(st.prob_profit * 100, 1)}٪")
         self.o_ev.value.set_label(frial(st.expected_pnl, sign=True))
-        self.o_move.value.set_label(f"±{fnum(st.move_1sd)} ({fnum(st.range_1sd[0])} تا {fnum(st.range_1sd[1])})")
+        self.o_move.value.set_label(f"{fnum(st.move_1sd)} ریال، بین {fnum(st.range_1sd[0])} تا {fnum(st.range_1sd[1])}")
         step = (2.0, 5.0, 10.0)[self.m_step.get_selected()]
         self.fill_matrix(strategy.pnl_matrix(self.legs, spot, days, r, vol, mk, fund, step_pct=step))
 
@@ -249,7 +249,9 @@ class StrategyPage(Gtk.Box):
             self.m_grid.attach(Gtk.Label(label="پایه‌ای اضافه کنید", css_classes=["dim-label"]), 0, 0, 1, 1)
             return
         today = dt.date.today()
-        head = Gtk.Label(label="قیمت پایه", css_classes=["pnl-head"], xalign=0)
+        peak = max((abs(v) for row in m.values for v in row), default=1) or 1
+        unit, uname = (1e6, "میلیون ریال") if peak >= 1e8 else (1e3, "هزار ریال") if peak >= 1e5 else (1, "ریال")
+        head = Gtk.Label(label=f"قیمت پایه\nسود و زیان به {uname}", css_classes=["pnl-head"], xalign=0)
         self.m_grid.attach(head, 0, 0, 1, 1)
         for j, d in enumerate(m.days_left):
             if d <= 0:
@@ -261,7 +263,6 @@ class StrategyPage(Gtk.Box):
             date = jalali.fmt(today + dt.timedelta(days=round(m.days_left[0] - d)))
             lbl = Gtk.Label(label=f"{t}\n{date}", css_classes=["pnl-head"], justify=Gtk.Justification.CENTER)
             self.m_grid.attach(lbl, j + 1, 0, 1, 1)
-        peak = max((abs(v) for row in m.values for v in row), default=1) or 1
         spot_i = len(m.prices) // 2
         for i, (p, row) in enumerate(zip(m.prices, m.values)):
             pct = (p / m.prices[spot_i] - 1) * 100
@@ -272,7 +273,8 @@ class StrategyPage(Gtk.Box):
                 f = abs(v) / peak
                 lvl = 0 if f < 0.02 else 1 if f < 0.34 else 2 if f < 0.67 else 3
                 cls = "pnl-z" if lvl == 0 else ("pnl-p" if v > 0 else "pnl-n") + str(lvl)
-                cell = Gtk.Label(label=fnum(v), css_classes=["pnl-cell", cls], hexpand=True)
+                cell = Gtk.Label(label=fnum(v / unit), css_classes=["pnl-cell", cls], hexpand=True)
+                cell.set_tooltip_text(frial(v, sign=True))
                 self.m_grid.attach(cell, j + 1, i + 1, 1, 1)
 
     def on_export_matrix(self, *_):
