@@ -11,20 +11,23 @@ from ..core.jalali import to_latin_digits, to_persian_digits  # noqa: E402
 
 
 def fnum(x: float | None, dec: int = 0, sign: bool = False) -> str:
-    """عدد با جداکنندهٔ هزارگان و رقم فارسی."""
+    """عدد با جداکنندهٔ هزارگان و رقم فارسی؛ منفی‌ها مثل صورت‌های مالی داخل پرانتز."""
     if x is None:
         return "نامحدود"
-    s = f"{x:+,.{dec}f}" if sign else f"{x:,.{dec}f}"
-    s = s.replace(",", "٬").replace(".", "٫")
+    s = f"{abs(x):,.{dec}f}".replace(",", "٬").replace(".", "٫")
     s = to_persian_digits(s)
-    # عدد علامت‌دار را جدا می‌کنیم تا علامت در متن راست‌به‌چپ جابه‌جا نشود
-    if s.startswith(("-", "+")):
-        return "\u200f\u2066\u200e" + s[0] + "\u200e" + s[1:] + "\u2069"
-    return s
+    return f"({s})" if x < 0 and round(abs(x), dec) != 0 else s
 
 
-def frial(x: float | None, sign: bool = False) -> str:
-    return "نامحدود" if x is None else f"{fnum(x, 0, sign)} ریال"
+def frial(x: float | None, sign: bool = False, pos: str = "سود", neg: str = "زیان") -> str:
+    """مبلغ ریالی. با sign=True به جای علامت، واژهٔ سود/زیان (یا واژه‌های دلخواه) می‌آید."""
+    if x is None:
+        return "نامحدود"
+    if sign:
+        if round(x) == 0:
+            return "۰ ریال"
+        return f"{pos if x > 0 else neg} {fnum(abs(x))} ریال"
+    return f"{fnum(x)} ریال"
 
 
 def pnum(text: str) -> float:

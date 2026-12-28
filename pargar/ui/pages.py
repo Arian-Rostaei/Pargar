@@ -117,7 +117,10 @@ class CalcPage(Adw.PreferencesPage):
         if mkt:
             iv = pricing.implied_vol(kind, mkt, s, k, days, r)
             self.o_iv.value.set_label("محاسبه‌پذیر نیست" if iv is None else fnum(iv * 100, 1) + "٪")
-            self.o_bubble.value.set_label(f"{frial(mkt - g.price, sign=True)} ({fnum((mkt / g.price - 1) * 100 if g.price else 0, 1, True)}٪)")
+            diff = mkt - g.price
+            pct = abs(diff / g.price * 100) if g.price else 0
+            self.o_bubble.value.set_label(
+                f"{frial(diff, sign=True, pos='گران‌تر', neg='ارزان‌تر')} ({fnum(pct, 1)}٪)")
             prem = mkt
         else:
             self.o_iv.value.set_label("—")

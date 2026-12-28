@@ -84,7 +84,7 @@ class JournalPage(Gtk.Box):
                 sub = (f"{side} {fnum(abs(p.net_qty))} قرارداد · میانگین {fnum(p.avg_price, 1)} · "
                        f"محقق‌شده {frial(p.realized, sign=True)}")
             else:
-                sub = f"بسته شده · سود و زیان {frial(p.realized, sign=True)}"
+                sub = f"بسته شده · نتیجه {frial(p.realized, sign=True)}"
             row = Adw.ActionRow(title=p.symbol, subtitle=sub)
             if p.expiry:
                 try:

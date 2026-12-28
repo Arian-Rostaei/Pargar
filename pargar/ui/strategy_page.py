@@ -66,7 +66,7 @@ class StrategyPage(Gtk.Box):
         page.add(cg)
 
         sg = Adw.PreferencesGroup(title="خلاصهٔ موقعیت")
-        self.o_net = out_row("پرمیوم خالص (+ دریافتی / − پرداختی)")
+        self.o_net = out_row("پرمیوم خالص")
         self.o_fees = out_row("کارمزد باز کردن")
         self.o_maxp = out_row("بیشترین سود در سررسید")
         self.o_maxl = out_row("بیشترین زیان در سررسید")
@@ -194,11 +194,11 @@ class StrategyPage(Gtk.Box):
         today = strategy.curve(self.legs, lo, hi, today=True, days=days, r=r, vol=vol, market=mk) if days > 0 else []
         self.chart.set_data(exp, today, spot)
         s = strategy.summarize(self.legs, spot, days, r, vol, mk, fund)
-        self.o_net.value.set_label(frial(s.net_premium, sign=True))
+        self.o_net.value.set_label(frial(s.net_premium, sign=True, pos='دریافتی', neg='پرداختی'))
         self.o_fees.value.set_label(frial(s.total_fees_open))
         self.o_maxp.value.set_label(frial(s.max_profit))
         self.o_maxl.value.set_label(frial(s.max_loss))
         self.o_be.value.set_label("، ".join(fnum(b) for b in s.breakevens) or "ندارد")
         self.o_delta.value.set_label(fnum(s.delta, 0))
-        self.o_theta.value.set_label(fnum(s.theta_day, 0, True))
-        self.o_vega.value.set_label(fnum(s.vega_pct, 0, True))
+        self.o_theta.value.set_label(fnum(s.theta_day))
+        self.o_vega.value.set_label(fnum(s.vega_pct))
