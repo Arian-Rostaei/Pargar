@@ -29,14 +29,33 @@
 
 ## نصب
 
-### فلت‌پک (هر توزیع لینوکس)
+### دبیان و اوبونتو (۲۴.۰۴ به بالا)
 
-فایل `pargar.flatpak` را از بخش [Releases](https://github.com/Arian-Rostaei/pargar/releases) دانلود کنید، بعد:
+فایل `pargar_*_all.deb` را از [Releases](https://github.com/Arian-Rostaei/Pargar/releases) بگیرید:
 
 ```bash
-flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user pargar.flatpak
-flatpak run io.github.Arian_Rostaei.Pargar
+sudo apt install ./pargar_0.1.2_all.deb
+```
+
+### فدورا
+
+```bash
+sudo dnf install ./pargar-0.1.2-1.fc45.noarch.rpm
+```
+
+### آرچ
+
+```bash
+git clone https://github.com/Arian-Rostaei/Pargar.git
+cd Pargar/packaging/aur && makepkg -si
+```
+
+### فلت‌پک (هر توزیع لینوکس، با به‌روزرسانی خودکار)
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists --no-gpg-verify pargar https://arian-rostaei.github.io/Pargar/repo
+flatpak install --user pargar io.github.Arian_Rostaei.Pargar
 ```
 
 ### ویندوز
