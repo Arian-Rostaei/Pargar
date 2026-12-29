@@ -201,16 +201,36 @@ def summarize(legs: list[Leg], spot: float, days: float, r: float, vol: float,
         hi_probe = max(ks) * 10
         probe = [1e-6] + ks + [hi_probe]
         vals = [sum(leg_pnl_expiry(l, s_, market, fund, fs) for l in legs) for s_ in probe]
-        pts = curve(legs, lo, hi, n=3001, market=market, fund=fund, fs=fs)
+        # شبکهٔ درشت برای یافتن تغییر علامت؛ سپس دوبخشی روی تابع واقعی (دقیق‌تر و سریع‌تر از
+        # شبکهٔ ۳۰۰۱ نقطه‌ای قبلی)
+        pts = curve(legs, lo, hi, n=601, market=market, fund=fund, fs=fs)
     max_p = None if slope > 0 else max(vals)
     max_l = None if slope < 0 else min(vals)
-    # نقاط سربه‌سر با جست‌وجوی ریز و درون‌یابی
+    t_be = first_expiry(legs, days)
+    mk_be = _fast(market) if multi_expiry(legs, days) else market
+
+    def f(s_):
+        return value_at(legs, s_, t_be, days, r, vol, mk_be, fund, fs)
+
     bes = []
     for (s0, v0), (s1, v1) in zip(pts, pts[1:]):
         if v0 == 0:
             bes.append(s0)
         elif (v0 < 0 < v1) or (v0 > 0 > v1):
-            bes.append(s0 + (s1 - s0) * (-v0) / (v1 - v0))
+            a, b, fa = s0, s1, v0
+            for _ in range(40):
+                m = 0.5 * (a + b)
+                fm = f(m)
+                if fm == 0:
+                    a = b = m
+                    break
+                if (fa < 0) == (fm < 0):
+                    a, fa = m, fm
+                else:
+                    b = m
+                if b - a < 1e-7 * max(1.0, abs(b)):
+                    break
+            bes.append(0.5 * (a + b))
     g = position_greeks(legs, spot, days, r, vol, market, elapsed, vol_shift)
     return Summary(net, fees_open, max_p, max_l, [round(b, 2) for b in bes], **g)
 

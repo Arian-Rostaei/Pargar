@@ -8,7 +8,7 @@ gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, Graphene, Gsk, Gtk  # noqa: E402
 
-from ..core.axis import nice_ticks  # noqa: E402
+from ..core.axis import inner_ticks, nice_ticks  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .common import fprice, short_money  # noqa: E402
 
@@ -111,10 +111,13 @@ class PayoffChart(Gtk.Widget):
         for v, lbl in labels:
             self._line(snap, [(pad_l, Y(v)), (w - PAD_R, Y(v))], grid, 1)
             self._text(snap, lbl, pad_l - 6, Y(v), fg, "right")
-        for i in range(5):
-            v = x0 + (x1 - x0) * i / 4
-            # برچسب آخر به لبهٔ راست می‌چسبد تا بریده نشود
-            self._text(snap, fprice(v), X(v), h - PAD_B / 2, fg, "right" if i == 4 else "center")
+        # درجه‌های گرد قیمت (مثلاً ۸۰، ۱۰۰، ۱۲۰)؛ برچسب نزدیک لبه به داخل می‌چسبد تا بریده نشود
+        for v in inner_ticks(x0, x1, max(3, int(pw / 110))):
+            x = X(v)
+            tw = self.create_pango_layout(fprice(v)).get_pixel_size()[0]
+            anchor = "left" if x - tw / 2 < 2 else ("right" if x + tw / 2 > w - 2 else "center")
+            self._line(snap, [(x, PAD_T + ph), (x, PAD_T + ph + 4)], grid, 1)
+            self._text(snap, fprice(v), x, h - PAD_B / 2, fg, anchor)
         self._line(snap, [(pad_l, Y(0)), (w - PAD_R, Y(0))], _rgba(fg.red, fg.green, fg.blue, 0.6), 1.2)
         if self.spot and x0 <= self.spot <= x1:
             self._line(snap, [(X(self.spot), PAD_T), (X(self.spot), PAD_T + ph)], BLUE, 1.2, [4, 4])

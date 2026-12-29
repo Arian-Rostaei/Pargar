@@ -6,7 +6,7 @@ from toga.colors import rgb, rgba
 from toga.constants import Baseline
 from toga.style.pack import Pack
 
-from pargar.core.axis import nice_ticks
+from pargar.core.axis import inner_ticks, nice_ticks
 from pargar.fmt import fprice, short_money
 from pargar.i18n import t
 
@@ -104,9 +104,13 @@ class PayoffChart:
         for v, lbl in labels:
             self._line(c, [(pad_l, Y(v)), (w - PAD_R, Y(v))], self._fg(0.15), 1)
             self._text(c, lbl, pad_l - 4, Y(v), fg, "right")
-        for i in range(4):
-            v = x0 + (x1 - x0) * i / 3
-            self._text(c, fprice(v), X(v), h - PAD_B / 2, fg, "left" if i == 0 else ("right" if i == 3 else "center"))
+        # درجه‌های گرد قیمت؛ برچسب نزدیک لبه به داخل می‌چسبد تا بریده نشود
+        for v in inner_ticks(x0, x1, max(3, int(pw / 90))):
+            x = X(v)
+            tw = c.measure_text(fprice(v), self.font)[0]
+            anchor = "left" if x - tw / 2 < 2 else ("right" if x + tw / 2 > w - 2 else "center")
+            self._line(c, [(x, PAD_T + ph), (x, PAD_T + ph + 4)], self._fg(0.3), 1)
+            self._text(c, fprice(v), x, h - PAD_B / 2, fg, anchor)
         self._line(c, [(pad_l, Y(0)), (w - PAD_R, Y(0))], self._fg(0.6), 1.2)
         if self.spot and x0 <= self.spot <= x1:
             self._line(c, [(X(self.spot), PAD_T), (X(self.spot), PAD_T + ph)], rgb(*BLUE), 1.2, [4, 4])

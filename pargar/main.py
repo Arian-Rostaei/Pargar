@@ -87,7 +87,9 @@ class PargarApp(Adw.Application):
         return self.rebuild()
 
     def rebuild(self):
+        from .debounce import flush_all
         from .ui.window import MainWindow
+        flush_all()
         old = self.props.active_window
         page = old.stack.get_visible_child_name() if old is not None and hasattr(old, "stack") else None
         self.configure()
@@ -116,6 +118,8 @@ class PargarApp(Adw.Application):
             GLib.timeout_add_seconds(4, lambda: (self.quit(), False)[1])
 
     def do_shutdown(self):
+        from .debounce import flush_all
+        flush_all()
         if self.state_obj:
             self.state_obj.journal.close()
         Adw.Application.do_shutdown(self)

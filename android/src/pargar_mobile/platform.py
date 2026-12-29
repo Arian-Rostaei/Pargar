@@ -44,6 +44,23 @@ def dark_mode() -> bool:
         return False
 
 
+_SCREEN_W = None
+
+
+def screen_width_dp() -> float:
+    """پهنای صفحه به dp (همان واحد پیکسل Toga در اندروید)؛ روی رایانه ۴۱۱."""
+    global _SCREEN_W
+    if _SCREEN_W is None:
+        _SCREEN_W = 411.0
+        if is_android():
+            try:
+                dm = activity().getResources().getDisplayMetrics()
+                _SCREEN_W = dm.widthPixels / dm.density
+            except Exception:  # noqa: BLE001
+                pass
+    return _SCREEN_W
+
+
 def numeric_input(widget) -> None:
     """صفحه‌کلید عددی (با ممیز و منفی) برای خانه‌های عددی."""
     if not is_android():

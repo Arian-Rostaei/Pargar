@@ -7,9 +7,10 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from ..core import currency  # noqa: E402
+from ..debounce import DELAY_MS, Debouncer  # noqa: E402
 from ..i18n import t  # noqa: E402
 from ..fmt import (CTX, _Ctx, _dec_for, _fmt_ccy, _is_zero, _small_dec, bidi, ccy_name, configure,  # noqa: E402,F401
                    digits, fdate, fmoney, fnum, fpct, fprice, fqty, frate, is_fa, money_units, num_text,
@@ -31,13 +32,44 @@ def action_row(title: str, subtitle: str = "", **kw) -> Adw.ActionRow:
     return row
 
 
+def gtk_debouncer(fn, delay_ms: int = DELAY_MS) -> Debouncer:
+    return Debouncer(fn, GLib.timeout_add, GLib.source_remove, delay_ms)
+
+
+def debounced(fn, delay_ms: int = DELAY_MS) -> Debouncer:
+    """یک Debouncer مشترک برای هر تابع؛ همهٔ خانه‌های یک صفحه که recalc آن را صدا می‌زنند
+    یک زمان‌سنج دارند، پس تایپ در هر خانه فقط یک محاسبه پس از آخرین کلید می‌سازد."""
+    owner = getattr(fn, "__self__", None)
+    if owner is not None:
+        store = owner.__dict__.setdefault("_debouncers", {})
+        key = (fn.__func__, delay_ms)
+    else:
+        store = fn.__dict__.setdefault("_debouncers", {})
+        key = delay_ms
+    d = store.get(key)
+    if d is None:
+        d = store[key] = gtk_debouncer(fn, delay_ms)
+    return d
+
+
+def _wire_entry(row: Adw.EntryRow, on_change):
+    """هر کلید فقط زمان‌سنج را از نو شروع می‌کند؛ با Enter یا ترک خانه محاسبه فوراً انجام می‌شود."""
+    d = debounced(on_change)
+    row.connect("changed", lambda *_: d.trigger())
+    row.connect("entry-activated", lambda *_: d.flush())
+    focus = Gtk.EventControllerFocus()
+    focus.connect("leave", lambda *_: d.flush())
+    row.add_controller(focus)
+    row.debouncer = d
+
+
 def num_row(title: str, default: str = "", on_change=None) -> Adw.EntryRow:
     row = plain(Adw.EntryRow())
     row.set_title(title)
     row.set_text(digits(default))
     row.set_input_purpose(Gtk.InputPurpose.NUMBER)
     if on_change:
-        row.connect("changed", lambda *_: on_change())
+        _wire_entry(row, on_change)
     return row
 
 
@@ -46,7 +78,7 @@ def text_row(title: str, default: str = "", on_change=None) -> Adw.EntryRow:
     row.set_title(title)
     row.set_text(default)
     if on_change:
-        row.connect("changed", lambda *_: on_change())
+        _wire_entry(row, on_change)
     return row
 
 
@@ -137,7 +169,11 @@ class RateRow(Adw.ActionRow):
         self.set_activatable_widget(self.entry)
         self._updating = False
         self._editing = False
+        self._value = None
+        # نرخ تازه پس از توقف تایپ ذخیره می‌شود، نه با هر کلید (هر ذخیره یک نوشتن در دیسک است)
+        self._commit_later = gtk_debouncer(self._commit)
         self.entry.connect("changed", self._on_changed)
+        self.entry.connect("activate", lambda *_: self._commit_later.flush())
         focus = Gtk.EventControllerFocus()
         focus.connect("enter", self._on_focus, True)
         focus.connect("leave", self._on_focus, False)
@@ -156,6 +192,7 @@ class RateRow(Adw.ActionRow):
     def _on_focus(self, _c, inside):
         self._editing = inside
         if not inside:
+            self._commit_later.flush()
             self.refresh()
 
     def refresh(self):
@@ -200,9 +237,14 @@ class RateRow(Adw.ActionRow):
                     raise ValueError("rate")
         except ValueError:
             self.entry.add_css_class("error")
+            self._commit_later.cancel()
             return
         self.entry.remove_css_class("error")
-        self.app_state.set_pair(self.base, self.quote, value)
+        self._value = value
+        self._commit_later.trigger()
+
+    def _commit(self):
+        self.app_state.set_pair(self.base, self.quote, self._value)
         self._show(self.status())
         if self.on_change:
             self.on_change()

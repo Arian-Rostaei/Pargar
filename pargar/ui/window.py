@@ -8,6 +8,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 from ..core import currency  # noqa: E402
+from ..debounce import flush_all  # noqa: E402
 from ..core import markets as MK  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .journal_page import JournalPage  # noqa: E402
@@ -80,6 +81,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.stack.add_titled_with_icon(widget, name, title, icon)
         # با برگشتن به یک صفحه، تنظیمات تازه (مثل نرخ دلار و کارمزدها) اعمال شود
         self.stack.connect("notify::visible-child", self._on_page)
+        # پیش از بستن، محاسبه یا ذخیرهٔ در انتظار (تایپ نیمه‌کاره) انجام شود
+        self.connect("close-request", lambda *_: (flush_all(), False)[1])
 
         header = Adw.HeaderBar()
         switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)

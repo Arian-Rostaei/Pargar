@@ -847,3 +847,20 @@ def test_nice_ticks_include_zero():
     assert ticks == [-10000, 0.0, 10000, 20000, 30000]
     lo, hi, ticks = nice_ticks(-0.3, 1.7)
     assert 0.0 in ticks and ticks[1] - ticks[0] == pytest.approx(0.5)
+
+
+def test_inner_ticks_round_and_inside():
+    from pargar.core.axis import inner_ticks
+    assert inner_ticks(65, 135, 4) == [80, 100, 120]
+    assert inner_ticks(7500, 12500, 4) == [8000, 10000, 12000]
+    ts = inner_ticks(0.37, 3.9, 6)
+    assert all(0.37 <= v <= 3.9 for v in ts) and len(ts) >= 3
+
+
+def test_american_bbsr_accuracy_against_fine_tree():
+    """قیمت آمریکایی سریع (BBSR) باید به درخت ۲۰۰۰ مرحله‌ای نزدیک باشد."""
+    for kind, s, k, d, r, v, q in [("put", 90, 100, 45, 0.05, 0.3, 0.0), ("put", 100, 100, 365, 0.08, 0.2, 0.0),
+                                   ("call", 120, 100, 180, 0.02, 0.25, 0.06), ("put", 60, 100, 10, 0.3, 0.6, 0.0)]:
+        ref = 0.5 * (pricing.crr_price(kind, s, k, d, r, v, q, 2000) + pricing.crr_price(kind, s, k, d, r, v, q, 2001))
+        assert pricing.american_price(kind, s, k, d, r, v, q) == pytest.approx(ref, abs=0.01)
+        assert pricing.american_price(kind, s, k, d, r, v, q) >= pricing.intrinsic(kind, s, k)

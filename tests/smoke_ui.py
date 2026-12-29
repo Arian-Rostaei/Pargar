@@ -44,6 +44,9 @@ RAW_KEY = re.compile(r"^[a-z_]+\.[a-z_.]+$")
 
 
 def pump(seconds=0.6):
+    # محاسبه‌های در انتظار تایپ (debounce) همین حالا انجام شوند، مثل زدن Enter
+    from pargar.debounce import flush_all
+    flush_all()
     ctx = GLib.MainContext.default()
     end = time.time() + seconds
     while time.time() < end:

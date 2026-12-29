@@ -41,6 +41,11 @@
     <category>Finance</category>
   </categories>
   <releases>
+    <release version="0.4.2" date="2026-12-29">
+      <description>
+        <p>Typing amounts is smooth again: results, the payoff chart and tables are recalculated a quarter of a second after you stop typing instead of on every key (or at once when you press Enter or leave the field), and exchange rates, fees and margin coefficients are saved then rather than written to disk with each key. American options are priced about five times faster with a more accurate binomial method (BBS with Richardson extrapolation), break-evens are found exactly, the Strategy tables are updated in place, and the chart's price axis uses round numbers.</p>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-29">
       <description>
         <p>A "Today's rate" field on the Calculator, Strategy, Margin and Journal pages whenever results are shown in another currency (for example 1 EUR = … IRR for Frankfurt in rials). Direct pair rates are saved and used instead of going through the US dollar; the Fees page lists rates against the dollar and direct rates against the rial, and each rate shows whether it is direct, via USD or still a built-in sample. Chart y-axis ticks are now round numbers that include zero.</p>

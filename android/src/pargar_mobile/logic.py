@@ -162,6 +162,18 @@ def rate_hint(info: dict) -> str:
     return t("rate.placeholder") if info["placeholder"] else t("rate.direct")
 
 
+def rate_text_ok(pair: tuple[str, str], text: str) -> bool:
+    """نرخ تایپ‌شده درست است؟ (بدون ذخیره؛ برای بررسی همان لحظهٔ هر کلید)"""
+    text = (text or "").strip()
+    if not text:
+        return "USD" not in pair
+    try:
+        v = fmt.pnum(text)
+    except ValueError:
+        return False
+    return v > 0 and v != float("inf")
+
+
 def set_rate(st, pair: tuple[str, str], text: str) -> dict:
     """نرخ نوشته‌شده را ذخیره می‌کند و وضعیت تازه را برمی‌گرداند. خالی = حذف نرخ مستقیم (جفت بی‌دلار)."""
     base, quote = pair
@@ -879,3 +891,43 @@ def product_names(st) -> list[str]:
 
 def currency_names() -> list[str]:
     return [t("ccy_unit." + c) for c in currency.CURRENCIES]
+
+
+# --- شکستن متن بلند به چند سطر (برچسب Toga در اندروید خودش نمی‌شکند و بیرون می‌زند)
+_NARROW = set(" .,:;'|!iljft()[]-/،٫٬")
+_WIDE = set("MWmw@%—")
+
+
+def text_width(text: str, font_size: float) -> float:
+    """پهنای تقریبی متن (dp) برای فونت وزیرمتن/روبوتو؛ کمی بیشتر از واقعی تا بیرون نزند."""
+    w = 0.0
+    for ch in text:
+        if ch in _NARROW:
+            w += 0.32
+        elif ch in _WIDE:
+            w += 0.85
+        elif ch.isupper() or ch.isdigit():
+            w += 0.64
+        elif "\u0600" <= ch <= "\u06ff":
+            w += 0.55
+        else:
+            w += 0.54
+    return w * font_size
+
+
+def wrap_text(text: str, width: float, font_size: float) -> str:
+    """متن را در مرز واژه‌ها می‌شکند تا هر سطر از width (dp) پهن‌تر نشود."""
+    if not text or width <= 0:
+        return text or ""
+    out = []
+    for para in str(text).split("\n"):
+        line = ""
+        for word in para.split(" "):
+            cand = word if not line else line + " " + word
+            if line and text_width(cand, font_size) > width:
+                out.append(line)
+                line = word
+            else:
+                line = cand
+        out.append(line)
+    return "\n".join(out)

@@ -15,6 +15,7 @@ from toga.style.pack import BOLD, COLUMN, LEFT, LTR, RIGHT, ROW, RTL, Pack
 
 import pargar
 from pargar import fmt, i18n
+from pargar.debounce import DELAY_MS, Debouncer, flush_all
 from pargar.core import currency
 from pargar.core import markets as MK
 from pargar.i18n import t
@@ -26,7 +27,22 @@ from .chart import PayoffChart
 
 FONT = "Vazirmatn"
 PAGES = ("calc", "strategy", "margin", "fees", "journal")
-DEBOUNCE = 0.3
+RES = Path(__file__).parent / "resources"
+
+
+def debouncer(fn, delay_ms: int = DELAY_MS) -> Debouncer:
+    """محاسبه یا ذخیره پس از توقف تایپ (حلقهٔ asyncio برنامه)."""
+    def schedule(ms, cb):
+        try:
+            return asyncio.get_event_loop().call_later(ms / 1000, cb)
+        except RuntimeError:
+            cb()
+            return None
+
+    def cancel(h):
+        if h is not None:
+            h.cancel()
+    return Debouncer(fn, schedule, cancel, delay_ms)
 
 
 def _ready():
@@ -77,14 +93,32 @@ class UI:
         kw.setdefault("align_items", "center")
         return toga.Box(children=list(children), style=self.S(direction=ROW, **kw))
 
-    def label(self, text, size=14, bold=False, dim=False, align=None, **kw) -> toga.Label:
+    @property
+    def content_w(self) -> float:
+        """پهنای محتوای صفحه (dp) پس از حاشیه‌های دو طرف."""
+        return max(PF.screen_width_dp() - 28, 200)
+
+    def label(self, text, size=14, bold=False, dim=False, align=None, wrap: float | None = 0, **kw) -> toga.Label:
+        """wrap: چند dp از پهنای صفحه کم شود (برای ویجت‌های کنار برچسب)؛ None یعنی نشکن.
+        برچسب Toga در اندروید خودش نمی‌شکند و متن بلند از صفحه بیرون می‌زد."""
         st = dict(font_size=size, text_align=align or self.start)
         if bold:
             st["font_weight"] = BOLD
         if dim:
             st["color"] = "#9a9a9a" if self.app.dark else "#6b6b6b"
         st.update(kw)
-        return toga.Label(text, style=self.S(**st))
+        lbl = toga.Label("", style=self.S(**st))
+        lbl._wrap = None if wrap is None else (wrap, size * (1.08 if bold else 1.0))
+        self.set_text(lbl, text)
+        return lbl
+
+    def set_text(self, lbl: toga.Label, text: str):
+        w = getattr(lbl, "_wrap", None)
+        if w is not None and text:
+            # اندازهٔ فونت Toga به پوینت است (۱pt ≈ ۱٫۰۵dp در عمل، با کمی حاشیهٔ امن)
+            text = L.wrap_text(text, (self.content_w - w[0]) / 1.12, w[1])
+        if lbl.text != text:
+            lbl.text = text
 
     def title(self, text) -> toga.Label:
         return self.label(text, size=16, bold=True, margin=(14, 0, 2, 0),
@@ -125,12 +159,12 @@ class Form:
         elif f.kind == "switch":
             w = toga.Switch("", on_change=lambda _w, k=f.key: self._changed(k), style=ui.S())
             w.value = f.default in ("1", "true")
-            box = ui.row([ui.label(f.label, flex=1), w], margin=(6, 0))
+            box = ui.row([ui.label(f.label, flex=1, wrap=72), w], margin=(6, 0))
         elif f.kind == "rate":
             w = toga.TextInput(value=f.default, style=ui.S(flex=1, font_size=15, text_align=LEFT),
                                on_change=lambda _w, k=f.key: self._changed(k))
             PF.numeric_input(w)
-            unit = ui.label(fmt.ccy_name(f.pair[1]), margin=(0, 8))
+            unit = ui.label(fmt.ccy_name(f.pair[1]), margin=(0, 8), wrap=None)
             box = ui.col([ui.label(f.label, size=13, dim=True), ui.row([w, unit])], margin=(6, 0))
         else:
             w = toga.TextInput(value=f.default, style=ui.S(flex=1, font_size=15,
@@ -186,7 +220,7 @@ class Form:
 
     def set_hint(self, key, text):
         if key in self.hints:
-            self.hints[key].text = text
+            self.ui.set_text(self.hints[key], text)
 
     def mark(self, bad: str | None):
         for k, f in self.fields.items():
@@ -212,8 +246,7 @@ class Results:
                 if lbl.text != v:
                     lbl.text = v
             for lbl, s in zip(self._descs, sections):
-                if lbl.text != s.desc:
-                    lbl.text = s.desc
+                self.ui.set_text(lbl, s.desc)
             return
         self._shape = shape
         ui = self.ui
@@ -225,9 +258,12 @@ class Results:
             self._descs.append(d)
             self.box.add(d)
             for k, v in s.rows:
-                val = ui.label(v, size=14, bold=True, align=ui.end, flex=1)
+                val = ui.label(v, size=14, bold=True, align=ui.end, flex=1, wrap=None)
                 self._values.append(val)
-                self.box.add(ui.row([ui.label(k, size=14, flex=1, margin=(0, 6, 0, 0) if not ui.rtl else (0, 0, 0, 6)),
+                # جای مقدار (پررنگ) کنار عنوان؛ عنوان بلند در چند سطر می‌شکند
+                room = max(L.text_width(v, 15) + 14, 120)
+                self.box.add(ui.row([ui.label(k, size=14, flex=1, wrap=room,
+                                              margin=(0, 6, 0, 0) if not ui.rtl else (0, 0, 0, 6)),
                                      val], margin=(5, 0), align_items="start"))
 
 
@@ -240,21 +276,17 @@ class Page:
         self.app = app
         self.st = app.st
         self.ui = app.ui
-        self._handle = None
+        self._recalc_later = debouncer(self._run)
+        self._rate_later = debouncer(self._commit_rate)
+        self._pending_rate = None
         self.box = self.ui.col(margin=(4, 14, 24, 14))
         self.scroll = toga.ScrollContainer(content=self.box, horizontal=False, style=Pack(flex=1))
 
     def schedule(self, *_):
-        if self._handle is not None:
-            self._handle.cancel()
-        try:
-            loop = asyncio.get_event_loop()
-            self._handle = loop.call_later(DEBOUNCE, self._run)
-        except RuntimeError:
-            self._run()
+        """هر کلید فقط زمان‌سنج را از نو شروع می‌کند؛ محاسبه ۲۵۰ میلی‌ثانیه پس از آخرین کلید."""
+        self._recalc_later.trigger()
 
     def _run(self):
-        self._handle = None
         try:
             self.recalc()
         except Exception:  # noqa: BLE001
@@ -264,16 +296,33 @@ class Page:
         pass
 
     def on_rate(self, form: Form, f: L.Field):
-        """نرخ روز ارز نوشته شد: ذخیره، به‌روزرسانی زیرنویس و محاسبهٔ دوباره."""
+        """نرخ روز ارز تایپ شد: فقط بررسی؛ ذخیره در دیسک و به‌روزرسانی صفحه‌های دیگر پس از توقف تایپ."""
+        text = form.inputs[f.key].value
+        if not L.rate_text_ok(f.pair, text):
+            PF.set_error(form.inputs[f.key], "!")
+            self._rate_later.cancel()
+            return
+        PF.set_error(form.inputs[f.key], None)
+        self._pending_rate = (form, f, text)
+        self._rate_later.trigger()
+
+    def _commit_rate(self):
+        if self._pending_rate is None:
+            return
+        form, f, text = self._pending_rate
+        self._pending_rate = None
         try:
-            info = L.set_rate(self.st, f.pair, form.inputs[f.key].value)
+            info = L.set_rate(self.st, f.pair, text)
         except ValueError:
             PF.set_error(form.inputs[f.key], "!")
             return
-        PF.set_error(form.inputs[f.key], None)
         form.set_hint(f.key, L.rate_hint(info))
+        self.after_rate(form, f)
         self.app.rates_changed(self)
-        self.schedule()
+        self._run()
+
+    def after_rate(self, form, f):
+        pass
 
     def refresh_rates(self):
         """نرخی که در صفحهٔ دیگری عوض شد اینجا هم دیده شود."""
@@ -341,12 +390,20 @@ class MarginPage(FormPage):
     calc_fn = staticmethod(L.margin_calc)
     desc_fn = staticmethod(L.margin_desc)
 
+    def __init__(self, app):
+        self._save_later = debouncer(self._save_coeffs)
+        super().__init__(app)
+
+    def _save_coeffs(self):
+        try:
+            L.save_margin_coeffs(self.st, self.form.values())
+        except ValueError:
+            pass
+
     def on_field(self, key):
         if key.startswith("coef_"):
-            try:
-                L.save_margin_coeffs(self.st, self.form.values())
-            except ValueError:
-                pass
+            # ضرایب پس از توقف تایپ ذخیره می‌شوند، نه با هر کلید
+            self._save_later.trigger()
         self.schedule()
 
 
@@ -357,6 +414,8 @@ class FeesPage(FormPage):
     desc_fn = staticmethod(lambda st: t("fees.trade_desc"))
 
     def __init__(self, app):
+        self._fees_pending = {}
+        self._fees_later = debouncer(self._save_fees)
         super().__init__(app)
         ui = self.ui
         self.box.add(ui.divider())
@@ -384,8 +443,7 @@ class FeesPage(FormPage):
     def forms(self):
         return [self.form, self.rates_usd, self.rates_direct]
 
-    def on_rate(self, form, f):
-        super().on_rate(form, f)
+    def after_rate(self, form, f):
         # نرخ یک جفت روی نرخ‌های دیگر (از راه دلار) اثر دارد
         for other in (self.rates_usd, self.rates_direct):
             for k, g in other.fields.items():
@@ -395,13 +453,25 @@ class FeesPage(FormPage):
                     other.set_hint(k, L.rate_hint(info))
 
     def on_fee(self, key):
+        text = self.fee_form.inputs[key].value
         try:
-            L.save_fee(self.st, key, self.fee_form.inputs[key].value)
+            if fmt.pnum(text) < 0:
+                raise ValueError
             PF.set_error(self.fee_form.inputs[key], None)
         except ValueError:
             PF.set_error(self.fee_form.inputs[key], "!")
             return
-        self.schedule()
+        self._fees_pending[key] = text
+        self._fees_later.trigger()
+
+    def _save_fees(self):
+        pending, self._fees_pending = self._fees_pending, {}
+        for key, text in pending.items():
+            try:
+                L.save_fee(self.st, key, text)
+            except ValueError:
+                PF.set_error(self.fee_form.inputs[key], "!")
+        self._run()
 
 
 class StrategyPage(Page):
@@ -438,9 +508,11 @@ class StrategyPage(Page):
         self.box.add(ui.title(t("whatif.title")))
         self.box.add(ui.label(t("whatif.desc"), size=12, dim=True))
         self.sliders = {}
+        # کشیدن لغزنده ده‌ها رویداد می‌سازد؛ محاسبه کمی پس از آخرین حرکت
+        self._slide_later = debouncer(self._run, 120)
         for key, title, lo, hi in (("days", "whatif.days", 0, 30), ("iv", "whatif.iv", -30, 30),
                                    ("spot", "whatif.spot", -30, 30)):
-            val = ui.label("0", size=14, bold=True, width=56, align=ui.end)
+            val = ui.label("0", size=14, bold=True, width=56, align=ui.end, wrap=None)
             sl = toga.Slider(min=lo, max=hi, value=0, tick_count=hi - lo + 1, on_change=self.on_slider,
                              style=Pack(flex=1))
             self.sliders[key] = (sl, val)
@@ -493,15 +565,15 @@ class StrategyPage(Page):
             self.legs_box.add(ui.label(t("strategy.no_legs_sub"), size=12, dim=True))
             return
         for i, leg in enumerate(self.legs):
-            text = ui.col([ui.label(L.leg_label(leg, self.v), bold=True),
-                           ui.label(L.leg_sub(leg, self.v), size=12, dim=True)], flex=1)
+            text = ui.col([ui.label(L.leg_label(leg, self.v), bold=True, wrap=104),
+                           ui.label(L.leg_sub(leg, self.v), size=12, dim=True, wrap=104)], flex=1)
             edit = toga.Button("✎", on_press=lambda _w, i=i: self.app.edit_leg(self, i), style=Pack(width=48))
             rm = toga.Button("✕", on_press=lambda _w, i=i: self.set_legs(self.legs[:i] + self.legs[i + 1:]),
                              style=Pack(width=48))
             self.legs_box.add(ui.row([text, edit, rm], margin=(4, 0)))
 
     def on_slider(self, *_):
-        self.schedule()
+        self._slide_later.trigger()
 
     def reset_whatif(self, *_):
         for sl, _v in self.sliders.values():
@@ -531,20 +603,20 @@ class StrategyPage(Page):
         self.sliders["days"][1].text = fmt.fnum(fwd)
         self.sliders["iv"][1].text = ("+" if ivs > 0 else "") + fmt.fnum(ivs * 100)
         self.sliders["spot"][1].text = fmt.fpct(sm * 100, 0)
-        self.chart_desc.text = res.chart_desc
+        self.ui.set_text(self.chart_desc, res.chart_desc)
         self.chart.set_data(res.expiry, res.today, res.spot, res.band)
         self.results.show(res.sections)
 
     def send(self, *_):
         if not self.legs or not any(leg.kind != "stock" for leg in self.legs):
-            self.status.text = t("strat.err_empty")
+            self.ui.set_text(self.status, t("strat.err_empty"))
             return
         try:
             n = L.legs_to_journal(self.st, self.form.values(), self.legs, (self.prefix.value or "").strip())
         except ValueError:
-            self.status.text = t("journal.err_input")
+            self.ui.set_text(self.status, t("journal.err_input"))
             return
-        self.status.text = t("strat.sent", n=fmt.fnum(n))
+        self.ui.set_text(self.status, t("strat.sent", n=fmt.fnum(n)))
         self.app.journal_changed()
 
 
@@ -594,14 +666,14 @@ class JournalPage(Page):
             self.st.journal.add(tr)
         except L.FieldError as e:
             self.form.mark(e.key)
-            self.status.text = t("journal.err_symbol") if e.key == "symbol" else t("journal.err_input")
+            self.ui.set_text(self.status, t("journal.err_symbol") if e.key == "symbol" else t("journal.err_input"))
             return
         except ValueError:
-            self.status.text = t("journal.err_input")
+            self.ui.set_text(self.status, t("journal.err_input"))
             return
         self.form_box.clear()
         self.form = None
-        self.status.text = t("journal.added")
+        self.ui.set_text(self.status, t("journal.added"))
         self.reload()
 
     def reload(self):
@@ -633,10 +705,10 @@ class JournalPage(Page):
         name = f"pargar-journal-{dt.date.today().isoformat()}.csv"
         try:
             PF.share_file(name, L.journal_csv(self.st), "text/csv", t("journal.export"))
-            self.status.text = t("journal.exported")
+            self.ui.set_text(self.status, t("journal.exported"))
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
-            self.status.text = str(e)
+            self.ui.set_text(self.status, str(e))
 
 
 class PargarApp(toga.App):
@@ -656,8 +728,13 @@ class PargarApp(toga.App):
         self.about_cmd = toga.Command(self.about, text="", group=toga.Group.COMMANDS, order=2)
         self.commands.add(self.about_cmd)
         self.main_window.toolbar.add(self.lang_cmd)
+        self.on_exit = self._on_exit
         self.rebuild()
         self.main_window.show()
+
+    def _on_exit(self, *_):
+        flush_all()
+        return True
 
     # --- حالت نمایشی برای عکس‌گیری خودکار (extra «pargar_demo» در Intent)
     def apply_demo(self, spec: str | None):
@@ -703,6 +780,7 @@ class PargarApp(toga.App):
 
     # --- ساخت رابط
     def rebuild(self):
+        flush_all()     # تایپ نیمه‌کاره پیش از ساختن دوبارهٔ صفحه‌ها ذخیره شود
         L.configure(self.st)
         ui = self.ui
         self.main_window.title = t("app.name")
@@ -733,7 +811,7 @@ class PargarApp(toga.App):
         if ui.rtl:
             order.reverse()     # در فارسی نخستین زبانه سمت راست است
         self.tabs = toga.OptionContainer(
-            content=[toga.OptionItem(t("page." + n), self.pages[n].scroll) for n in order],
+            content=[toga.OptionItem(t("page." + n), self.pages[n].scroll, icon=self._tab_icon(n)) for n in order],
             on_select=self.on_tab, style=Pack(flex=1))
         self.tab_order = order
         self.tabs.current_tab = order.index(self.page_name)
@@ -743,6 +821,14 @@ class PargarApp(toga.App):
             self.demo_focus = None
         else:
             self.loop.call_later(1.0, _ready)
+
+    @staticmethod
+    def _tab_icon(name):
+        path = RES / f"tab_{name}.png"
+        try:
+            return toga.Icon(str(path)) if path.is_file() else None
+        except Exception:  # noqa: BLE001
+            return None
 
     def _focus(self, what: str):
         """صفحهٔ فعلی را تا بخش خواسته‌شده می‌لغزاند (فقط برای عکس‌گیری خودکار)."""
@@ -783,6 +869,7 @@ class PargarApp(toga.App):
         return box
 
     def on_tab(self, widget, **kw):
+        flush_all()
         try:
             self.page_name = self.tab_order[widget.current_tab.index]
         except Exception:  # noqa: BLE001
@@ -851,7 +938,7 @@ class PargarApp(toga.App):
                 new = L.leg_from_vals(self.st, form.values())
             except L.FieldError as e:
                 form.mark(e.key)
-                msg.text = t("leg.invalid")
+                ui.set_text(msg, t("leg.invalid"))
                 return
             legs = list(page.legs)
             if idx is None:

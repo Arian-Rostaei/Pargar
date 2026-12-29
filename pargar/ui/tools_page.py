@@ -11,7 +11,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 from ..core import tools  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .common import (CTX, action_row, bidi, ccy_name, choice_row, fmoney, fnum, fpct, fprice,  # noqa: E402
-                     num_row, num_text, out_row, parse_date, read, text_row, today_str, variant)
+                     gtk_debouncer, num_row, num_text, out_row, parse_date, read, text_row, today_str, variant)
 from .pages import KIND_KEYS, defaults, kinds  # noqa: E402
 
 TOOL_KEYS = ("ivr", "hv", "size", "prob", "parity", "early", "roll")
@@ -66,7 +66,8 @@ class ToolsPage(Adw.PreferencesPage):
         self.hv_text.set_right_margin(10)
         self.hv_text.set_top_margin(8)
         self.hv_text.set_bottom_margin(8)
-        self.hv_text.get_buffer().connect("changed", lambda *_: self.calc_hv())
+        self._hv_later = gtk_debouncer(self.calc_hv)
+        self.hv_text.get_buffer().connect("changed", lambda *_: self._hv_later.trigger())
         sc = Gtk.ScrolledWindow(min_content_height=110, hscrollbar_policy=Gtk.PolicyType.NEVER)
         sc.set_child(self.hv_text)
         frame = Gtk.Frame()

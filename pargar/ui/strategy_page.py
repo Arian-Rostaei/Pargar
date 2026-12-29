@@ -15,7 +15,7 @@ from ..core.strategy import Leg  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .chart import PayoffChart  # noqa: E402
 from .common import (CTX, action_row, bidi, ccy_name, choice_row, fdate, fmoney, fnum, fpct, fprice,  # noqa: E402
-                     fqty, money_units, num_row, num_text, out_row, rate_row_for_display, read, switch_row, text_row, to_display,
+                     fqty, gtk_debouncer, money_units, num_row, num_text, out_row, rate_row_for_display, read, switch_row, text_row, to_display,
                      variant)
 from .pages import EXCHANGE_KEYS, defaults, exchange_names, inputs_desc, style_info  # noqa: E402
 
@@ -139,13 +139,15 @@ class StrategyPage(Gtk.Box):
         self.w_iv = _scale(-30, 30, 1, 0)
         self.w_spot = _scale(-30, 30, 1, 0)
         self.w_rows = []
+        # کشیدن لغزنده ده‌ها رویداد می‌سازد؛ محاسبه کمی پس از آخرین حرکت
+        self._slide = gtk_debouncer(self.recalc, 90)
         for title, sc in (("whatif.days", self.w_days), ("whatif.iv", self.w_iv), ("whatif.spot", self.w_spot)):
             row = action_row(t(title))
             lbl = Gtk.Label(label="0", width_chars=6, xalign=0.5)
             lbl.add_css_class("numeric")
             row.add_suffix(sc)
             row.add_suffix(lbl)
-            sc.connect("value-changed", lambda *_: self.recalc())
+            sc.connect("value-changed", lambda *_: self._slide.trigger())
             sc.label = lbl
             self.w_rows.append(row)
             wg.add(row)
@@ -548,44 +550,74 @@ class StrategyPage(Gtk.Box):
         return t("model.american" if self.american else "model.european")
 
     # --- جدول یونانی‌ها در برابر قیمت
+    def _cell(self, grid, col, row, text, classes, xalign=0.5, hexpand=False, tooltip=None, justify=None):
+        """برچسب یک خانهٔ جدول را به‌روز می‌کند؛ برچسب‌ها یک بار ساخته و بعد فقط عوض می‌شوند
+        (ساختن دوبارهٔ ده‌ها ویجت با هر محاسبه رابط را کند می‌کرد)."""
+        cache = grid.cells
+        lbl = cache.get((col, row))
+        if lbl is None:
+            lbl = Gtk.Label(xalign=xalign, hexpand=hexpand)
+            if justify is not None:
+                lbl.set_justify(justify)
+            grid.attach(lbl, col, row, 1, 1)
+            cache[(col, row)] = lbl
+        if lbl.get_label() != text:
+            lbl.set_label(text)
+        if lbl.get_css_classes() != classes:
+            lbl.set_css_classes(classes)
+        if lbl.get_tooltip_text() != tooltip:
+            lbl.set_tooltip_text(tooltip)
+        lbl.set_visible(True)
+        grid.used.add((col, row))
+
+    @staticmethod
+    def _grid_begin(grid):
+        if not hasattr(grid, "cells"):
+            grid.cells = {}
+        grid.used = set()
+
+    @staticmethod
+    def _grid_end(grid):
+        for key, lbl in grid.cells.items():
+            if key not in grid.used:
+                lbl.set_visible(False)
+
+    # --- جدول یونانی‌ها در برابر قیمت
     def fill_greeks(self, rows, spot):
-        while (c := self.g_grid.get_first_child()) is not None:
-            self.g_grid.remove(c)
-        if not rows:
-            return
-        heads = ("pg.col_price", "pg.col_delta", "pg.col_gamma", "pg.col_theta", "pg.col_vega")
-        for j, h in enumerate(heads):
-            self.g_grid.attach(Gtk.Label(label=t(h), css_classes=["pnl-head"], xalign=0 if j == 0 else 0.5,
-                                         hexpand=j > 0), j, 0, 1, 1)
-        for i, row in enumerate(rows):
-            is_spot = abs(row.price - spot) < 1e-9 * max(spot, 1)
-            pct = (row.price / spot - 1) * 100 if spot else 0
-            ptxt = fprice(row.price) + ("" if is_spot else "\n" + t(
-                "matrix.above" if pct > 0 else "matrix.below", pct=fpct(abs(pct), 0)))
-            self.g_grid.attach(Gtk.Label(label=ptxt, xalign=0, css_classes=["pnl-head"] +
-                                         (["pnl-spot"] if is_spot else [])), 0, i + 1, 1, 1)
-            vals = (fnum(row.delta, 2 if self.key == "crypto" else 1),
-                    fmoney(row.gamma * row.price * row.price * 0.01),
-                    fmoney(row.theta_day), fmoney(row.vega_pct))
-            for j, txt in enumerate(vals):
-                self.g_grid.attach(Gtk.Label(label=txt, css_classes=["pnl-cell", "pnl-z"], hexpand=True),
-                                   j + 1, i + 1, 1, 1)
+        g = self.g_grid
+        self._grid_begin(g)
+        if rows:
+            heads = ("pg.col_price", "pg.col_delta", "pg.col_gamma", "pg.col_theta", "pg.col_vega")
+            for j, h in enumerate(heads):
+                self._cell(g, j, 0, t(h), ["pnl-head"], xalign=0 if j == 0 else 0.5, hexpand=j > 0)
+            for i, row in enumerate(rows):
+                is_spot = abs(row.price - spot) < 1e-9 * max(spot, 1)
+                pct = (row.price / spot - 1) * 100 if spot else 0
+                ptxt = fprice(row.price) + ("" if is_spot else "\n" + t(
+                    "matrix.above" if pct > 0 else "matrix.below", pct=fpct(abs(pct), 0)))
+                self._cell(g, 0, i + 1, ptxt, ["pnl-head"] + (["pnl-spot"] if is_spot else []), xalign=0)
+                vals = (fnum(row.delta, 2 if self.key == "crypto" else 1),
+                        fmoney(row.gamma * row.price * row.price * 0.01),
+                        fmoney(row.theta_day), fmoney(row.vega_pct))
+                for j, txt in enumerate(vals):
+                    self._cell(g, j + 1, i + 1, txt, ["pnl-cell", "pnl-z"], hexpand=True)
+        self._grid_end(g)
 
     # --- ماتریس
     def fill_matrix(self, m):
         self.matrix = m
-        while (c := self.m_grid.get_first_child()) is not None:
-            self.m_grid.remove(c)
+        g = self.m_grid
+        self._grid_begin(g)
         if m is None:
-            self.m_grid.attach(Gtk.Label(label=t("chart.empty"), css_classes=["dim-label"]), 0, 0, 1, 1)
+            self._cell(g, 0, 0, t("chart.empty"), ["dim-label"], xalign=0)
+            self._grid_end(g)
             return
         today = dt.date.today()
         vals = [[to_display(v) for v in row] for row in m.values]
         peak = max((abs(v) for row in vals for v in row), default=1) or 1
         unit, uname = money_units(peak)
         cell_dec = 2 if (unit == 1 and peak < 100 and CTX.display not in ("IRR", "JPY")) else 0
-        head = Gtk.Label(label=t("matrix.head", unit=uname), css_classes=["pnl-head"], xalign=0)
-        self.m_grid.attach(head, 0, 0, 1, 1)
+        self._cell(g, 0, 0, t("matrix.head", unit=uname), ["pnl-head"], xalign=0)
         for j, d in enumerate(m.days_left):
             if d <= 0:
                 txt = t("matrix.expiry")
@@ -594,22 +626,20 @@ class StrategyPage(Gtk.Box):
             else:
                 txt = t("matrix.days_left", days=fnum(d))
             date = fdate(today + dt.timedelta(days=round(m.days_left[0] - d)))
-            lbl = Gtk.Label(label=f"{txt}\n{date}", css_classes=["pnl-head"], justify=Gtk.Justification.CENTER)
-            self.m_grid.attach(lbl, j + 1, 0, 1, 1)
+            self._cell(g, j + 1, 0, f"{txt}\n{date}", ["pnl-head"], justify=Gtk.Justification.CENTER)
         spot_i = len(m.prices) // 2
         for i, (p, row) in enumerate(zip(m.prices, vals)):
             pct = (p / m.prices[spot_i] - 1) * 100
             ptxt = fprice(p) + ("" if i == spot_i else "\n" + t(
                 "matrix.above" if pct > 0 else "matrix.below", pct=fpct(abs(pct), 0)))
-            pl = Gtk.Label(label=ptxt, css_classes=["pnl-head"] + (["pnl-spot"] if i == spot_i else []), xalign=0)
-            self.m_grid.attach(pl, 0, i + 1, 1, 1)
+            self._cell(g, 0, i + 1, ptxt, ["pnl-head"] + (["pnl-spot"] if i == spot_i else []), xalign=0)
             for j, v in enumerate(row):
                 f = abs(v) / peak
                 lvl = 0 if f < 0.02 else 1 if f < 0.34 else 2 if f < 0.67 else 3
                 cls = "pnl-z" if lvl == 0 else ("pnl-p" if v > 0 else "pnl-n") + str(lvl)
-                cell = Gtk.Label(label=fnum(v / unit, cell_dec), css_classes=["pnl-cell", cls], hexpand=True)
-                cell.set_tooltip_text(fmoney(m.values[i][j], sign=True))
-                self.m_grid.attach(cell, j + 1, i + 1, 1, 1)
+                self._cell(g, j + 1, i + 1, fnum(v / unit, cell_dec), ["pnl-cell", cls], hexpand=True,
+                           tooltip=fmoney(m.values[i][j], sign=True))
+        self._grid_end(g)
 
     def on_export_matrix(self, *_):
         m = self.matrix

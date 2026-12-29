@@ -33,3 +33,17 @@ def nice_ticks(lo: float, hi: float, target: int = 4) -> tuple[float, float, lis
         v = round(v / step) * step          # حذف خطای ممیز شناور
         ticks.append(0.0 if abs(v) < step * 1e-9 else v)
     return a, b, ticks
+
+
+def inner_ticks(lo: float, hi: float, target: int = 4) -> list[float]:
+    """درجه‌های گرد درون بازهٔ [lo, hi] (برای محور قیمت که مرزهایش ثابت‌اند)."""
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo < 1e-12:
+        return [lo]
+    step = nice_step(hi - lo, target)
+    first = math.ceil(lo / step - 1e-9) * step
+    out = []
+    v = first
+    while v <= hi + step * 1e-9:
+        out.append(round(v / step) * step)
+        v += step
+    return out

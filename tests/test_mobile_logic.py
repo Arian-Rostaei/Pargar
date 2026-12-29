@@ -137,3 +137,23 @@ def test_state_without_gtk(tmp_path):
     s2 = AppState(tmp_path / "x.db")
     assert s2.rate_status("EUR", "IRR")["how"] == "direct"
     s2.journal.close()
+
+
+def test_wrap_text_keeps_lines_inside_width():
+    text = "The blue curve, matrix, greeks and stats are recalculated with these changes"
+    out = L.wrap_text(text, 200, 12)
+    lines = out.split("\n")
+    assert len(lines) > 1
+    assert all(L.text_width(x, 12) <= 200 for x in lines)
+    assert out.replace("\n", " ") == text
+    fa = "منحنی آبی، ماتریس، یونانی‌ها و آمار با این تغییرها دوباره حساب می‌شوند"
+    assert L.wrap_text(fa, 150, 12).replace("\n", " ") == fa
+    assert L.wrap_text("short", 300, 14) == "short"
+
+
+def test_rate_text_ok():
+    assert L.rate_text_ok(("EUR", "IRR"), "۱۴۵۰۰۰۰")
+    assert L.rate_text_ok(("EUR", "IRR"), "")          # جفت بی‌دلار: خالی یعنی از راه دلار
+    assert not L.rate_text_ok(("USD", "IRR"), "")
+    assert not L.rate_text_ok(("EUR", "IRR"), "-5")
+    assert not L.rate_text_ok(("EUR", "IRR"), "abc")
