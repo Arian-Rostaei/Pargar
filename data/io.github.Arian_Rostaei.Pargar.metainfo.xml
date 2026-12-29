@@ -41,6 +41,11 @@
     <category>Finance</category>
   </categories>
   <releases>
+    <release version="0.4.1" date="2026-12-29">
+      <description>
+        <p>A "Today's rate" field on the Calculator, Strategy, Margin and Journal pages whenever results are shown in another currency (for example 1 EUR = … IRR for Frankfurt in rials). Direct pair rates are saved and used instead of going through the US dollar; the Fees page lists rates against the dollar and direct rates against the rial, and each rate shows whether it is direct, via USD or still a built-in sample. Chart y-axis ticks are now round numbers that include zero.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-29">
       <description>
         <p>Seven new markets (Eurex, ICE London, ASX, Osaka/JPX, HKEX, NSE India, Montréal) with stock and index options, 13 display currencies converted through the US dollar, per-leg expiry and volatility for calendar and diagonal spreads, what-if sliders, position Greeks, saved strategies, journal CSV import, a Tools page and a dark mode switch.</p>

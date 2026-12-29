@@ -22,6 +22,7 @@ class _Ctx:
     display = "IRR"
     usd_irr = currency.DEFAULT_USD_IRR
     rates: dict = dict(currency.DEFAULT_RATES)
+    pairs: dict = {}
     market = "tse"
     product = "stock"
     index = False
@@ -31,11 +32,13 @@ CTX = _Ctx()
 
 
 def configure(market: str, native: str, display: str, usd_irr: float, rates: dict | None = None,
-              product: str = "", index: bool = False):
+              product: str = "", index: bool = False, pairs: dict | None = None):
     CTX.market, CTX.native, CTX.display, CTX.usd_irr = market, native, display, usd_irr
     CTX.product, CTX.index = product, index
     if rates is not None:
         CTX.rates = rates
+    if pairs is not None:
+        CTX.pairs = pairs
 
 
 def variant(key: str | None = None, index: bool | None = None) -> str:
@@ -100,7 +103,7 @@ def ccy_name(ccy: str) -> str:
 
 
 def to_display(x: float | None) -> float | None:
-    return currency.convert(x, CTX.native, CTX.display, CTX.usd_irr, CTX.rates)
+    return currency.convert(x, CTX.native, CTX.display, CTX.usd_irr, CTX.rates, CTX.pairs)
 
 
 def _small_dec(a: float, base: int) -> int:
@@ -159,10 +162,13 @@ def money_units(peak: float) -> tuple[float, str]:
 def short_money(v: float) -> str:
     """برچسب کوتاه محور نمودار (مقدار به واحد نمایش)."""
     a = abs(v)
+
+    def one(x):     # «۲۰ میلیارد» به جای «۲۰٫۰ میلیارد»
+        return fnum(x, 0) if abs(x - round(x)) < 0.05 else fnum(x, 1)
     if a >= 1e9:
-        body = fnum(v / 1e9, 1) + " " + t("unit.b_word")
+        body = one(v / 1e9) + " " + t("unit.b_word")
     elif a >= 1e6:
-        body = fnum(v / 1e6, 1) + " " + t("unit.m_word")
+        body = one(v / 1e6) + " " + t("unit.m_word")
     elif a >= 1e4:
         body = fnum(v / 1e3, 0) + " " + t("unit.k_word")
     elif a >= 10 or currency.decimals(CTX.display) == 0:
@@ -306,3 +312,116 @@ def read(row: Adw.EntryRow, default: float | None = None, minimum: float | None 
             return default
         set_err(row, True)
         raise
+
+
+# --- نرخ روز ارز
+def frate(x: float) -> str:
+    """نرخ ارز با جداکنندهٔ هزارگان و حدود شش رقم معنادار، بدون صفرهای اضافه."""
+    if x <= 0:
+        return fnum(x, 0)
+    dec = min(8, max(0, 5 - math.floor(math.log10(x))))
+    s = fnum(x, dec)
+    if dec:
+        s = s.rstrip("0۰").rstrip(".٫")
+    return s
+
+
+class RateRow(Adw.ActionRow):
+    """ردیف «۱ یورو = [ … ] ریال» برای نوشتن نرخ مستقیم یک جفت ارز.
+
+    خانه با نرخی که الان در محاسبه به کار می‌رود پر می‌شود؛ نوشتن عدد نرخ مستقیم آن جفت را
+    ذخیره می‌کند و on_change را صدا می‌زند. خالی کردن خانه (برای جفت بی‌دلار) نرخ مستقیم را پاک
+    می‌کند تا تبدیل دوباره از راه دلار باشد. زیرنویس روش تبدیل و نمونه بودن نرخ را نشان می‌دهد."""
+
+    def __init__(self, app_state, src: str, dst: str, on_change=None, today: bool = True):
+        super().__init__()
+        self.set_use_markup(False)
+        self.app_state = app_state
+        self.on_change = on_change
+        self.base, self.quote = currency.canonical_pair(src, dst)
+        self.set_title(t("rate.today" if today else "rate.pair", base=ccy_name(self.base)))
+        self.warn = Gtk.Image(icon_name="dialog-warning-symbolic", valign=Gtk.Align.CENTER)
+        self.warn.add_css_class("warning")
+        self.add_prefix(self.warn)
+        self.entry = Gtk.Entry(width_chars=11, max_width_chars=14, valign=Gtk.Align.CENTER,
+                               input_purpose=Gtk.InputPurpose.NUMBER)
+        self.entry.add_css_class("numeric")
+        if not is_fa():
+            self.entry.set_alignment(1.0)     # عدد در انگلیسی راست‌چین
+        self.entry.set_tooltip_text(t("rate.tooltip", base=ccy_name(self.base), quote=ccy_name(self.quote)))
+        unit = Gtk.Label(label=ccy_name(self.quote), valign=Gtk.Align.CENTER)
+        self.add_suffix(self.entry)
+        self.add_suffix(unit)
+        self.set_activatable_widget(self.entry)
+        self._updating = False
+        self._editing = False
+        self.entry.connect("changed", self._on_changed)
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", self._on_focus, True)
+        focus.connect("leave", self._on_focus, False)
+        self.entry.add_controller(focus)
+        # با نمایش دوباره (مثلاً برگشتن به صفحه) نرخی که جای دیگر عوض شده نشان داده شود
+        self.connect("map", lambda *_: self.refresh())
+        self.refresh()
+
+    @property
+    def direct_only(self) -> bool:
+        return "USD" not in (self.base, self.quote)
+
+    def status(self) -> dict:
+        return self.app_state.rate_status(self.base, self.quote)
+
+    def _on_focus(self, _c, inside):
+        self._editing = inside
+        if not inside:
+            self.refresh()
+
+    def refresh(self):
+        info = self.status()
+        if not self._editing:
+            self._updating = True
+            self.entry.set_text(frate(info["rate"]))
+            self.entry.remove_css_class("error")
+            self._updating = False
+        self._show(info)
+
+    def _show(self, info):
+        if info["how"] == "via_usd":
+            sub = t("rate.via_usd")
+            if info["placeholder"]:
+                sub += t("sep") + t("rate.placeholder")
+        else:
+            # نرخ دلاری خود جفت: یا نمونهٔ برنامه است یا نرخی که کاربر نوشته
+            sub = t("rate.placeholder") if info["placeholder"] else t("rate.direct")
+        self.set_subtitle(sub)
+        self.warn.set_visible(info["placeholder"])
+        self.uses = info["how"]
+
+    def _on_changed(self, *_):
+        if self._updating:
+            return
+        text = self.entry.get_text().strip()
+        try:
+            if not text:
+                if not self.direct_only:
+                    raise ValueError("empty")
+                value = None
+            else:
+                value = pnum(text)
+                if value <= 0 or not math.isfinite(value):
+                    raise ValueError("rate")
+        except ValueError:
+            self.entry.add_css_class("error")
+            return
+        self.entry.remove_css_class("error")
+        self.app_state.set_pair(self.base, self.quote, value)
+        self._show(self.status())
+        if self.on_change:
+            self.on_change()
+
+
+def rate_row_for_display(app_state, on_change=None):
+    """ردیف نرخ روز برای صفحه‌های کاری؛ فقط وقتی واحد بازار با واحد نمایش فرق دارد."""
+    if currency.major(CTX.native) == currency.major(CTX.display):
+        return None
+    return RateRow(app_state, CTX.native, CTX.display, on_change)

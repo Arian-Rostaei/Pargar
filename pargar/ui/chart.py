@@ -8,6 +8,7 @@ gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, Graphene, Gsk, Gtk  # noqa: E402
 
+from ..core.axis import nice_ticks  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .common import fprice, short_money  # noqa: E402
 
@@ -78,12 +79,17 @@ class PayoffChart(Gtk.Widget):
         y0, y1 = min(ys), max(ys)
         if y1 - y0 < 1e-9:
             y0, y1 = y0 - 1, y1 + 1
-        m = (y1 - y0) * 0.08
+        # درجه‌های گرد که اگر نمودار از صفر بگذرد صفر را هم دارند
+        y0, y1, yticks = nice_ticks(y0, y1, 4)
+        m = (y1 - y0) * 0.03
         y0, y1 = y0 - m, y1 + m
-        pw, ph = w - PAD_L - PAD_R, h - PAD_T - PAD_B
+        # حاشیهٔ چپ به اندازهٔ بلندترین برچسب محور تا برچسب بریده نشود
+        labels = [(v, short_money(v)) for v in yticks]
+        pad_l = max([PAD_L] + [self.create_pango_layout(s).get_pixel_size()[0] + 12 for _, s in labels])
+        pw, ph = w - pad_l - PAD_R, h - PAD_T - PAD_B
 
         def X(v):
-            return PAD_L + (v - x0) / (x1 - x0) * pw
+            return pad_l + (v - x0) / (x1 - x0) * pw
 
         def Y(v):
             return PAD_T + (y1 - v) / (y1 - y0) * ph
@@ -102,15 +108,14 @@ class PayoffChart(Gtk.Widget):
             r = Graphene.Rect().init(X(sa), top, max(X(sb) - X(sa), 1), bot - top)
             snap.append_color(_rgba(col.red, col.green, col.blue, 0.10), r)
         # خطوط راهنما
-        for i in range(5):
-            v = y0 + (y1 - y0) * i / 4
-            self._line(snap, [(PAD_L, Y(v)), (w - PAD_R, Y(v))], grid, 1)
-            self._text(snap, short_money(v), PAD_L - 6, Y(v), fg, "right")
+        for v, lbl in labels:
+            self._line(snap, [(pad_l, Y(v)), (w - PAD_R, Y(v))], grid, 1)
+            self._text(snap, lbl, pad_l - 6, Y(v), fg, "right")
         for i in range(5):
             v = x0 + (x1 - x0) * i / 4
             # برچسب آخر به لبهٔ راست می‌چسبد تا بریده نشود
             self._text(snap, fprice(v), X(v), h - PAD_B / 2, fg, "right" if i == 4 else "center")
-        self._line(snap, [(PAD_L, Y(0)), (w - PAD_R, Y(0))], _rgba(fg.red, fg.green, fg.blue, 0.6), 1.2)
+        self._line(snap, [(pad_l, Y(0)), (w - PAD_R, Y(0))], _rgba(fg.red, fg.green, fg.blue, 0.6), 1.2)
         if self.spot and x0 <= self.spot <= x1:
             self._line(snap, [(X(self.spot), PAD_T), (X(self.spot), PAD_T + ph)], BLUE, 1.2, [4, 4])
         if self.today:

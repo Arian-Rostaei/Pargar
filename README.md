@@ -8,7 +8,7 @@
 
 <div dir="ltr">
 
-**English.** Pargar is an offline options calculator and trade journal for Linux, Windows and macOS. It covers ten markets: Tehran (TSE/IFB), US equity options, Eurex (stock options, EURO STOXX 50, DAX), London ICE (UK stock options in pence, FTSE 100), ASX (stock options, S&P/ASX 200), Osaka/JPX (Nikkei 225 and mini, stock options), HKEX (stock options, Hang Seng Index), NSE India (Nifty 50, Bank Nifty, stock options with STT and the other charges), Montréal Exchange (stock options, S&P/TSX 60) and Deribit-style crypto options. American options are priced with a binomial tree, European ones with Black-Scholes-Merton. Every fee, tax and margin coefficient is editable and saved. It has calendar and diagonal spreads with per-leg expiry and IV, what-if sliders, position Greeks, saved strategies, journal CSV import/export, 13 display currencies converted through the US dollar at rates you type, a dark mode, and a Tools page (IV rank and percentile, historical volatility, position sizing, probability of touch, put-call parity, early exercise before dividends, roll calculator). The interface is in Persian or English. Nothing is fetched from the internet: you type every price and rate yourself.
+**English.** Pargar is an offline options calculator and trade journal for Linux, Windows and macOS. It covers ten markets: Tehran (TSE/IFB), US equity options, Eurex (stock options, EURO STOXX 50, DAX), London ICE (UK stock options in pence, FTSE 100), ASX (stock options, S&P/ASX 200), Osaka/JPX (Nikkei 225 and mini, stock options), HKEX (stock options, Hang Seng Index), NSE India (Nifty 50, Bank Nifty, stock options with STT and the other charges), Montréal Exchange (stock options, S&P/TSX 60) and Deribit-style crypto options. American options are priced with a binomial tree, European ones with Black-Scholes-Merton. Every fee, tax and margin coefficient is editable and saved. It has calendar and diagonal spreads with per-leg expiry and IV, what-if sliders, position Greeks, saved strategies, journal CSV import/export, 13 display currencies with a "Today's rate" field on the working pages (direct pair rates such as 1 EUR = … IRR, otherwise converted through the US dollar at rates you type), a dark mode, and a Tools page (IV rank and percentile, historical volatility, position sizing, probability of touch, put-call parity, early exercise before dividends, roll calculator). The interface is in Persian or English. Nothing is fetched from the internet: you type every price and rate yourself.
 
 </div>
 
@@ -24,6 +24,7 @@
 | ![Calendar spread](docs/16b-en-calendar-chart.png) | ![اگر چه می‌شد](docs/17-fa-whatif.png) |
 | ![Nikkei 225 calculator](docs/15-en-jpx-calc.png) | ![Dark mode](docs/18-en-dark-strategy.png) |
 | ![IV rank tool](docs/19-en-tools-ivr.png) | ![برابری کال و پوت](docs/20-fa-tools-parity.png) |
+| ![نرخ روز یورو به ریال](docs/22-fa-eurex-irr-strategy.png) | ![Today's rate on the calculator](docs/23-en-jpx-usd-calc.png) |
 
 ![ماتریس سود و زیان](docs/2b-matrix.png)
 
@@ -35,7 +36,7 @@
 | --- | --- |
 | ده بازار | تهران (TSE/IFB)، آمریکا، یورکس، لندن، ASX، توکیو، هنگ‌کنگ، هند، مونترال و رمزارز؛ در هر بازار نوع قرارداد (آپشن سهام یا شاخص) از نوار بالا انتخاب می‌شود و همهٔ صفحه‌ها با ضریب، سبک اعمال، نوع تسویه و کارمزدهای همان قرارداد حساب می‌کنند. فهرست بازار جست‌وجو دارد و در منو گروه‌بندی شده است |
 | دو زبان | فارسی (راست‌به‌چپ، رقم فارسی، تاریخ شمسی) و انگلیسی (چپ‌به‌راست، تاریخ میلادی)؛ تغییر از منوی اصلی |
-| واحد پول نمایش | ۱۳ واحد: ریال، دلار آمریکا، یورو، پوند، ین، دلار استرالیا، دلار هنگ‌کنگ، روپیه، دلار کانادا، فرانک سوئیس، یوآن، درهم و لیر. نرخ‌ها را دستی به صورت «۱ واحد = چند دلار» در صفحهٔ کارمزد می‌نویسید و تبدیل همیشه از راه دلار است |
+| واحد پول نمایش | ۱۳ واحد: ریال، دلار آمریکا، یورو، پوند، ین، دلار استرالیا، دلار هنگ‌کنگ، روپیه، دلار کانادا، فرانک سوئیس، یوآن، درهم و لیر. وقتی واحد نمایش با واحد بازار فرق دارد، خانهٔ «نرخ روز» (مثلاً «۱ یورو = … ریال») در ماشین‌حساب، استراتژی، وجه تضمین و دفتر دیده می‌شود. نرخ مستقیمی که بنویسید ذخیره و به جای محاسبه از راه دلار به کار می‌رود؛ همهٔ نرخ‌ها (در برابر دلار و مستقیم در برابر ریال) در صفحهٔ کارمزد هم هست و کنار هر نرخ نوشته می‌شود که مستقیم است، از راه دلار است یا هنوز نرخ نمونهٔ برنامه |
 | ماشین‌حساب | قیمت نظری (بلک‌شولز-مرتون برای اختیار اروپایی، درخت دوجمله‌ای با سود نقدی برای آمریکایی)، ارزش ذاتی و زمانی، یونانی‌ها، نوسان ضمنی از قیمت بازار و نقطهٔ سربه‌سر خریدار و فروشنده |
 | استراتژی | استراتژی چندپایه با ۲۳ الگوی آماده (از جمله کلندر و دیاگونال)، سررسید و نوسان جدا برای هر پایه، نمودار سود و زیان در نزدیک‌ترین سررسید (پایه‌های دورتر با مدل) و امروز، بیشترین سود و زیان، نقاط سربه‌سر |
 | اگر چه می‌شد | لغزنده‌های روزهای جلوتر، تغییر نوسان و تغییر قیمت پایه که منحنی آبی، ماتریس، یونانی‌ها و آمار را دوباره حساب می‌کنند |
@@ -58,13 +59,13 @@
 فایل `pargar_*_all.deb` را از [Releases](https://github.com/Arian-Rostaei/Pargar/releases) بگیرید:
 
 ```bash
-sudo apt install ./pargar_0.4.0_all.deb
+sudo apt install ./pargar_0.4.1_all.deb
 ```
 
 ### فدورا
 
 ```bash
-sudo dnf install ./pargar-0.4.0-1.fc45.noarch.rpm
+sudo dnf install ./pargar-0.4.1-1.fc45.noarch.rpm
 ```
 
 ### آرچ
@@ -151,7 +152,7 @@ cd pargar && ./bin/pargar
 
 **مشترک**
 
-- **واحد پول نمایش**: ورودی‌ها به واحد بومی قرارداد است و مبالغ خروجی از راه دلار با نرخ‌هایی که خودتان وارد می‌کنید تبدیل می‌شوند (نرخ‌های پیش‌فرض فقط نمونه‌اند). قیمت‌های دارایی پایه (مثل نقطهٔ سربه‌سر و محور نمودار) به واحد بومی می‌مانند.
+- **واحد پول نمایش**: ورودی‌ها به واحد بومی قرارداد است و مبالغ خروجی با نرخ مستقیم جفت ارز (اگر نوشته باشید) یا از راه دلار با نرخ‌هایی که خودتان وارد می‌کنید تبدیل می‌شوند (نرخ‌های پیش‌فرض فقط نمونه‌اند). قیمت‌های دارایی پایه (مثل نقطهٔ سربه‌سر و محور نمودار) به واحد بومی می‌مانند.
 - **چندسررسیدی**: منحنی پر در نزدیک‌ترین سررسید رسم می‌شود؛ پایه‌هایی که آن روز سررسید می‌شوند با همهٔ هزینه‌ها و پایه‌های دورتر با مدل همان بازار و نوسان خودشان.
 - **دفتر معاملات**: روش میانگین موزون؛ کارمزد باز کردن به بهای موقعیت و کارمزد بستن به درآمد بستن حساب می‌شود. هر معامله با قواعد بازار و قرارداد خودش حساب می‌شود.
 

@@ -163,6 +163,9 @@ def strategy_preset(win, idx=5, n_legs=2, size=None):
 def _run(app):
     app._ensure_state()
     state = app.state_obj
+    if os.environ.get("PARGAR_SMOKE_ONLY") == "fx":
+        # اجرای کوتاه فقط برای نرخ روز (هنگام توسعه)
+        return _run_v041(app)
     j = state.journal
     d = dt.date(2026, 12, 20)
     j.add(Trade(d, "ضهرم1043", "call", "buy", qty=5, price=26000, strike=120000, expiry=dt.date(2027, 1, 20)))
@@ -479,6 +482,78 @@ def _run_v04(app):
     win = apply(app, theme="light")
     if Adw.StyleManager.get_default().get_dark():
         errors.append("light mode not applied")
+    _run_v041(app)
+
+
+def _fx_check(win, page, where, typed, lang):
+    """ردیف نرخ روز باید دیده شود و نوشتن نرخ، نتیجه را همان لحظه عوض کند."""
+    fx = getattr(page, "fx", None)
+    if fx is None or not fx.get_visible():
+        errors.append(f"{where}: no rate field")
+        return None
+    out = page.o_maxl if hasattr(page, "o_maxl") else page.o_price
+    before = out.value.get_label()
+    fx.entry.set_text(typed)
+    pump(0.4)
+    if out.value.get_label() == before:
+        errors.append(f"{where}: result did not follow the typed rate ({before})")
+    if fx.uses != "direct" or fx.warn.get_visible():
+        errors.append(f"{where}: rate status not updated ({fx.uses})")
+    check_texts(win, where, lang)
+    return fx
+
+
+def _run_v041(app):
+    st = app.state_obj
+    # --- فارسی، فرانکفورت (داکس)، نمایش به ریال: نرخ روز یورو به ریال
+    win = apply(app, lang="fa", market="eurex", product="odax", display_ccy="IRR")
+    sp = strategy_preset(win, idx=preset_index("long_straddle"), size=5)
+    fx = sp.fx
+    if fx is None or fx.base != "EUR" or fx.quote != "IRR":
+        errors.append("fa-eurex-irr: wrong rate pair")
+    elif not fx.warn.get_visible() or fx.uses != "via_usd":
+        errors.append("fa-eurex-irr: placeholder/via-USD not shown")
+    shot(win, "22a-fa-eurex-irr-placeholder")
+    _fx_check(win, sp, "fa-eurex-irr-strategy", "۱۴۵۰۰۰۰", "fa")
+    if st.pairs.get("EUR/IRR") != 1_450_000:
+        errors.append(f"EUR/IRR not saved: {st.pairs}")
+    shot(win, "22-fa-eurex-irr-strategy")
+    scroll_to_widget(sp, sp.chart_group)
+    shot(win, "22b-fa-eurex-irr-chart")
+    win.stack.set_visible_child_name("calc")
+    calc = win.stack.get_child_by_name("calc")
+    pump(0.3)
+    if calc.fx is None or "۱٬۴۵۰٬۰۰۰" not in calc.fx.entry.get_text():
+        errors.append(f"calc rate not refreshed: {calc.fx and calc.fx.entry.get_text()!r}")
+    for name in ("margin", "journal"):
+        win.stack.set_visible_child_name(name)
+        pump(0.2)
+        if getattr(win.stack.get_child_by_name(name), "fx", None) is None:
+            errors.append(f"no rate field on {name}")
+    win.stack.set_visible_child_name("fees")
+    fp = win.stack.get_child_by_name("fees")
+    fp.direct_exp.set_expanded(True)
+    pump(0.3)
+    scroll_to_widget(fp, fp.rates_exp)
+    check_texts(win, "fa-eurex-irr-fees", "fa")
+    shot(win, "22c-fa-eurex-irr-fees")
+
+    # --- انگلیسی، توکیو، نمایش به دلار: ماشین‌حساب
+    win = apply(app, lang="en", market="jpx", product="n225", display_ccy="USD")
+    win.stack.set_visible_child_name("calc")
+    calc = win.stack.get_child_by_name("calc")
+    calc.market.set_text("1150")
+    pump(0.3)
+    if calc.fx is None or (calc.fx.base, calc.fx.quote) != ("USD", "JPY"):
+        errors.append("en-jpx-usd: wrong rate pair")
+    _fx_check(win, calc, "en-jpx-usd-calc", "150", "en")
+    if abs(st.rates["JPY"] - 1 / 150) > 1e-12:
+        errors.append(f"JPY rate not saved: {st.rates['JPY']}")
+    shot(win, "23-en-jpx-usd-calc")
+    # بازار و نمایش یکسان: ردیف نرخ نیست
+    win = apply(app, display_ccy="JPY")
+    if win.stack.get_child_by_name("calc").fx is not None:
+        errors.append("rate field shown for same currency")
 
 
 def run(app):

@@ -12,7 +12,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 from ..core.journal import Trade  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .common import (CTX, action_row, bidi, ccy_name, choice_row, fdate, fmoney, fnum, fprice, fqty, num_row,  # noqa: E402
-                     num_text, out_row, parse_date, read, text_row, today_str, variant)
+                     num_text, out_row, parse_date, rate_row_for_display, read, text_row, today_str, variant)
 from .pages import EXCHANGE_KEYS, KIND_KEYS, exchange_names, kinds  # noqa: E402
 
 ACTION_KEYS = ["trade", "expire", "exercise"]
@@ -50,6 +50,10 @@ class JournalPage(Gtk.Box):
         self.o_count = out_row(t("journal.count"))
         for w in (self.o_real, self.o_fees, self.o_open, self.o_count):
             tg.add(w)
+        # نرخ روز ارز وقتی جمع‌ها به واحد دیگری نشان داده می‌شوند
+        self.fx = rate_row_for_display(app_state, self.reload)
+        if self.fx is not None:
+            tg.add(self.fx)
         self.page.add(tg)
 
         self.pos_group = Adw.PreferencesGroup(title=t("journal.positions"))

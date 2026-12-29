@@ -774,3 +774,76 @@ def test_roll_calculator():
     p = tools.roll("put", "long", 2, 100, close_price=1.0, new_strike=90, new_price=1.5, original=2.0)
     assert p.net == pytest.approx(200 - 300)
     assert p.breakeven == pytest.approx(90 - (2.0 - 1.0 + 1.5))
+
+
+# ===================== نسخهٔ ۰٫۴٫۱: نرخ مستقیم جفت ارز و درجه‌بندی محور =====================
+def test_direct_pair_overrides_via_usd():
+    rates = dict(currency.DEFAULT_RATES)
+    via = currency.convert(1, "EUR", "IRR", 1_000_000, rates)
+    assert via == pytest.approx(1.10 * 1_000_000)
+    assert currency.pair_rate("EUR", "IRR", 1_000_000, rates)[1] == "via_usd"
+    pairs = {"EUR/IRR": 1_250_000}
+    assert currency.convert(2, "EUR", "IRR", 1_000_000, rates, pairs) == pytest.approx(2_500_000)
+    assert currency.pair_rate("EUR", "IRR", 1_000_000, rates, pairs) == (pytest.approx(1_250_000), "direct")
+    # جفت‌های دیگر همچنان از راه دلار
+    assert currency.convert(1, "GBP", "IRR", 1_000_000, rates, pairs) == pytest.approx(1.30 * 1_000_000)
+
+
+def test_direct_pair_inverse_direction():
+    pairs = {"EUR/IRR": 1_250_000}
+    assert currency.convert(2_500_000, "IRR", "EUR", 1_000_000, None, pairs) == pytest.approx(2)
+    assert currency.pair_rate("IRR", "EUR", 1_000_000, None, pairs)[0] == pytest.approx(1 / 1_250_000)
+    # جهت ذخیره مهم نیست
+    assert currency.convert(1, "EUR", "IRR", 1, None, {"IRR/EUR": 1 / 1_250_000}) == pytest.approx(1_250_000)
+    # پنس از راه پوند
+    assert currency.convert(100, "GBX", "IRR", 1_000_000, None, {"GBP/IRR": 1_500_000}) == pytest.approx(1_500_000)
+
+
+def test_set_pair_and_canonical():
+    assert currency.canonical_pair("IRR", "EUR") == ("EUR", "IRR")
+    assert currency.canonical_pair("JPY", "USD") == ("USD", "JPY")
+    assert currency.canonical_pair("GBX", "IRR") == ("GBP", "IRR")
+    usd_irr, rates, pairs = currency.set_pair("EUR", "IRR", 1_300_000, 1e6, currency.DEFAULT_RATES, {})
+    assert pairs == {"EUR/IRR": 1_300_000} and usd_irr == 1e6
+    _, _, pairs = currency.set_pair("EUR", "IRR", None, 1e6, rates, pairs)
+    assert pairs == {}
+    # جفت دلاری نرخ دلاری همان واحد را عوض می‌کند
+    _, rates, pairs = currency.set_pair("USD", "JPY", 150, 1e6, currency.DEFAULT_RATES, {})
+    assert rates["JPY"] == pytest.approx(1 / 150) and pairs == {}
+    usd_irr, _, _ = currency.set_pair("USD", "IRR", 1_050_000, 1e6, currency.DEFAULT_RATES, {})
+    assert usd_irr == 1_050_000
+    assert currency.clean_pairs({"EUR/IRR": "2", "USD/IRR": 3, "bad": 1, "EUR/JPY": -1}) == {"EUR/IRR": 2.0}
+
+
+def test_pair_rates_persist(tmp_path):
+    pytest.importorskip("gi")
+    try:
+        from pargar.main import AppState
+    except (ImportError, ValueError) as e:  # بدون GTK
+        pytest.skip(str(e))
+    path = tmp_path / "j.db"
+    st = AppState(path)
+    s = st.rate_status("EUR", "IRR")
+    assert s["how"] == "via_usd" and s["placeholder"] and (s["base"], s["quote"]) == ("EUR", "IRR")
+    st.set_pair("EUR", "IRR", 1_234_567)
+    st.set_pair("USD", "JPY", 151)
+    st.journal.close()
+    st2 = AppState(path)
+    assert st2.pairs == {"EUR/IRR": 1_234_567}
+    s = st2.rate_status("IRR", "EUR")
+    assert s["how"] == "direct" and not s["placeholder"] and s["rate"] == pytest.approx(1_234_567)
+    assert currency.convert(1, "USD", "JPY", st2.usd_irr, st2.rates, st2.pairs) == pytest.approx(151)
+    assert not st2.leg_is_placeholder("JPY") and st2.leg_is_placeholder("GBP")
+    st2.set_pair("EUR", "IRR", None)
+    assert st2.rate_status("EUR", "IRR")["how"] == "via_usd"
+    st2.journal.close()
+
+
+def test_nice_ticks_include_zero():
+    from pargar.core.axis import nice_ticks
+    lo, hi, ticks = nice_ticks(-1742, 29000)
+    assert 0.0 in ticks and lo <= -1742 and hi >= 29000
+    assert all(abs(v / (ticks[1] - ticks[0]) - round(v / (ticks[1] - ticks[0]))) < 1e-9 for v in ticks)
+    assert ticks == [-10000, 0.0, 10000, 20000, 30000]
+    lo, hi, ticks = nice_ticks(-0.3, 1.7)
+    assert 0.0 in ticks and ticks[1] - ticks[0] == pytest.approx(0.5)

@@ -15,7 +15,7 @@ from ..core.strategy import Leg  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .chart import PayoffChart  # noqa: E402
 from .common import (CTX, action_row, bidi, ccy_name, choice_row, fdate, fmoney, fnum, fpct, fprice,  # noqa: E402
-                     fqty, money_units, num_row, num_text, out_row, read, switch_row, text_row, to_display,
+                     fqty, money_units, num_row, num_text, out_row, rate_row_for_display, read, switch_row, text_row, to_display,
                      variant)
 from .pages import EXCHANGE_KEYS, defaults, exchange_names, inputs_desc, style_info  # noqa: E402
 
@@ -84,6 +84,10 @@ class StrategyPage(Gtk.Box):
         self.q.set_visible(self.key not in ("tse", "crypto"))
         self.market.set_visible(self.key == "tse")
         self.fund.set_visible(self.key == "tse")
+        # نرخ روز ارز وقتی نتیجه‌ها به واحد دیگری نشان داده می‌شوند
+        self.fx = rate_row_for_display(app_state, u)
+        if self.fx is not None:
+            g.add(self.fx)
         page.add(g)
 
         lg = Adw.PreferencesGroup(title=t("strategy.legs"))

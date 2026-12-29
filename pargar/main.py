@@ -43,6 +43,9 @@ class AppState:
                     self.rates[k] = float(v)
             except (TypeError, ValueError):
                 pass
+        # نرخ‌های مستقیم جفت ارز (مثل EUR/IRR) و واحدهایی که کاربر نرخ دلاری‌شان را خودش نوشته
+        self.pairs = currency.clean_pairs(self._json("ccy_pairs"))
+        self.rates_user = {k for k, v in self._json("ccy_user").items() if v and k in currency.CURRENCIES}
         self.theme = g("theme", "system") if g("theme", "system") in self.THEMES else "system"
         self.products = {k: g("product_" + k, MK.default_product(k)) for k in MK.KEYS}
         for k, v in self.products.items():
@@ -105,17 +108,64 @@ class AppState:
             key = "product_" + self.market_key
         self.journal.set_setting(key, value)
 
-    def set_usd_irr(self, rate: float):
-        self.usd_irr = rate
-        self.journal.set_setting("usd_irr", f"{rate:g}")
+    def _sync_ctx(self):
         from .ui import common
-        common.CTX.usd_irr = rate
+        common.CTX.usd_irr = self.usd_irr
+        common.CTX.rates = self.rates
+        common.CTX.pairs = self.pairs
+
+    def _mark_user(self, codes):
+        new = set(codes) - self.rates_user
+        if new:
+            self.rates_user |= new
+            self.journal.set_setting("ccy_user", json.dumps({c: 1 for c in sorted(self.rates_user)}))
+
+    def set_usd_irr(self, rate: float):
+        if abs(rate - self.usd_irr) > 1e-9 * max(rate, 1):
+            self._mark_user(["IRR"])
+        self.usd_irr = rate
+        self.journal.set_setting("usd_irr", f"{rate:.10g}")
+        self._sync_ctx()
 
     def set_rates(self, vals: dict):
+        self._mark_user([c for c, v in vals.items() if abs(v - self.rates.get(c, 0)) > 1e-12 * max(v, 1)])
         self.rates.update(vals)
         self.journal.set_setting("ccy_rates", json.dumps(self.rates))
-        from .ui import common
-        common.CTX.rates = self.rates
+        self._sync_ctx()
+
+    def set_pair(self, base: str, quote: str, value: float | None):
+        """نرخ «۱ base = value quote» را ذخیره می‌کند؛ None نرخ مستقیم را پاک می‌کند."""
+        usd_irr, rates, pairs = currency.set_pair(base, quote, value, self.usd_irr, self.rates, self.pairs)
+        if usd_irr != self.usd_irr:
+            self.set_usd_irr(usd_irr)
+        changed = {c: v for c, v in rates.items() if v != self.rates.get(c)}
+        if changed:
+            self.set_rates(changed)
+        if value is not None and "USD" in (base, quote):
+            # نوشتن همان نرخ نمونه هم یعنی کاربر نرخ روز را تأیید کرده است
+            self._mark_user([c for c in (currency.major(base), currency.major(quote)) if c != "USD"])
+        if pairs != self.pairs:
+            self.pairs.clear()
+            self.pairs.update(pairs)
+            self.journal.set_setting("ccy_pairs", json.dumps(self.pairs))
+        self._sync_ctx()
+
+    def leg_is_placeholder(self, ccy: str) -> bool:
+        """نرخ دلاری این واحد هنوز همان نرخ نمونهٔ برنامه است؟"""
+        ccy = currency.major(ccy)
+        if ccy == "USD" or ccy in self.rates_user:
+            return False
+        if ccy == "IRR":
+            return self.usd_irr == currency.DEFAULT_USD_IRR
+        return self.rates.get(ccy) == currency.DEFAULT_RATES.get(ccy)
+
+    def rate_status(self, src: str, dst: str) -> dict:
+        """نرخ جفت به جهت خواندنی، روش آن و اینکه هنوز نرخ نمونه است یا نه."""
+        base, quote = currency.canonical_pair(src, dst)
+        rate, how = currency.pair_rate(base, quote, self.usd_irr, self.rates, self.pairs)
+        legs = currency.legs_used(base, quote, self.pairs)
+        return dict(base=base, quote=quote, rate=rate, how=how,
+                    placeholder=any(self.leg_is_placeholder(c) for c in legs), legs=legs)
 
     def set_fees(self, key: str, vals: dict):
         if key == "us":
@@ -189,7 +239,7 @@ class PargarApp(Adw.Application):
         from .ui import common
         spec = MK.product(st.market_key, st.product)
         common.configure(st.market_key, spec.ccy, st.display_ccy, st.usd_irr, st.rates,
-                         st.product, spec.index)
+                         st.product, spec.index, pairs=st.pairs)
         self.apply_theme()
         for name, val in (("lang", st.lang), ("market", st.market_key), ("ccy", st.display_ccy),
                           ("theme", st.theme), ("product", st.product)):

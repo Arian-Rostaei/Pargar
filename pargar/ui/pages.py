@@ -13,8 +13,9 @@ from ..core import currency, fees, margin, strategy  # noqa: E402
 from ..core import markets as MK  # noqa: E402
 from ..core.pricing import intrinsic  # noqa: E402
 from ..i18n import t  # noqa: E402
-from .common import (CTX, ccy_name, choice_row, fmoney, fnum, fpct, fprice, num_row,  # noqa: E402
-                     num_text, out_row, parse_date, read, switch_row, text_row, to_display, variant)
+from .common import (CTX, RateRow, ccy_name, choice_row, fmoney, fnum, fpct, fprice, num_row,  # noqa: E402
+                     num_text, out_row, parse_date, rate_row_for_display, read, switch_row, text_row,
+                     to_display, variant)
 
 KIND_KEYS = ["call", "put"]
 EXCHANGE_KEYS = list(fees.MARKETS)
@@ -113,6 +114,10 @@ class CalcPage(Adw.PreferencesPage):
         self.market = num_row(t("calc.market_price"), "", u)
         _add(g, (self.kind, self.spot, self.strike, self.expiry, self.days, self.vol, self.rate,
                  self.q, self.market))
+        # نرخ روز ارز وقتی نتیجه‌ها به واحد دیگری نشان داده می‌شوند
+        self.fx = rate_row_for_display(app_state, u)
+        if self.fx is not None:
+            g.add(self.fx)
         self.add(g)
 
         o = Adw.PreferencesGroup(title=t("common.result"),
@@ -297,6 +302,9 @@ class MarginPage(Adw.PreferencesPage):
             self.o_per = out_row(t("margin.per_contract"))
             self.o_total = out_row(t("margin.total_approx"))
             rows = (self.o_otm, self.o_ratio, self.o_per, self.o_total)
+        self.fx = rate_row_for_display(app_state, u)
+        if self.fx is not None:
+            o.add(self.fx)
         _add(o, rows)
         self.add(o)
         self.recalc()
@@ -458,20 +466,26 @@ class FeesPage(Adw.PreferencesPage):
 
         # تنظیمات: نرخ ارزها و کارمزدهای قابل تغییر بازار
         st = Adw.PreferencesGroup(title=t("settings.title"), description=t("settings.desc"))
-        rates = Adw.ExpanderRow(title=t("settings.rates"), subtitle=t("settings.rates_sub"))
-        rates.set_use_markup(False)
-        self.rates_exp = rates
-        self.usd_irr = num_row(t("settings.usd_irr"), num_text(app_state.usd_irr), self.save_settings)
-        rates.add_row(self.usd_irr)
-        self.rate_rows = {}
+        self.fx_rows = []
+        usd = Adw.ExpanderRow(title=t("settings.rates_usd"), subtitle=t("settings.rates_sub"))
+        usd.set_use_markup(False)
+        direct = Adw.ExpanderRow(title=t("settings.rates_direct"), subtitle=t("settings.rates_direct_sub"))
+        direct.set_use_markup(False)
+        self.rates_exp, self.direct_exp = usd, direct
+        pairs = [("USD", "IRR", usd)]
         for c in currency.CURRENCIES:
-            if c in ("IRR", "USD"):
-                continue
-            row = num_row(t("settings.rate_row", ccy=t("ccy." + c)), f"{app_state.rates[c]:.6g}",
-                          self.save_settings)
-            self.rate_rows[c] = row
-            rates.add_row(row)
-        st.add(rates)
+            if c not in ("IRR", "USD"):
+                pairs += [(c, "USD", usd), (c, "IRR", direct)]
+        # جفت بازار فعلی اگر در فهرست بالا نیست (مثلاً یورو به ین)
+        nat, disp = currency.major(mk.currency), app_state.display_ccy
+        if nat != disp and "USD" not in (nat, disp) and "IRR" not in (nat, disp):
+            pairs.append((nat, disp, direct))
+        for a, b, exp in pairs:
+            row = RateRow(app_state, a, b, self.recalc, today=False)
+            self.fx_rows.append(row)
+            exp.add_row(row)
+        st.add(usd)
+        st.add(direct)
         self.fee_rows = {}
         ccy_major = currency.display_default(mk.currency)
         if self.key == "us":
@@ -514,13 +528,9 @@ class FeesPage(Adw.PreferencesPage):
 
     def save_settings(self):
         try:
-            rate = read(self.usd_irr, minimum=1)
-            rates = {c: read(r, minimum=1e-12) for c, r in self.rate_rows.items()}
             vals = {n: read(r, minimum=0) / sc for n, (r, sc) in self.fee_rows.items()}
         except ValueError:
             return
-        self.app_state.set_usd_irr(rate)
-        self.app_state.set_rates(rates)
         if vals:
             if self.generic:
                 vals["exch_fee"] = {self.app_state.product: vals["exch_fee"]}
@@ -528,6 +538,9 @@ class FeesPage(Adw.PreferencesPage):
         self.recalc()
 
     def recalc(self):
+        # نرخ یک جفت روی نرخ‌های دیگر (از راه دلار) اثر دارد؛ همهٔ ردیف‌ها به‌روز شوند
+        for row in getattr(self, "fx_rows", ()):
+            row.refresh()
         try:
             ex = EXCHANGE_KEYS[self.exchange.get_selected()]
             kind = KIND_KEYS[self.kind.get_selected()]
