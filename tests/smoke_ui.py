@@ -180,9 +180,10 @@ def _run(app):
     shot(win, "1b-calc-iv")
     sp = strategy_preset(win, size=1000)
     shot(win, "2-strategy")
-    for frac, nm in ((0.62, "2b-matrix"), (1.0, "2c-stats")):
-        scroll_to(sp, frac)
-        shot(win, nm)
+    scroll_to_widget(sp, sp.m_grid.get_ancestor(Adw.PreferencesGroup))
+    shot(win, "2b-matrix")
+    scroll_to_widget(sp, sp.o_net.get_ancestor(Adw.PreferencesGroup))
+    shot(win, "2c-stats")
     if sp.matrix is None or len(sp.matrix.values) != 9:
         errors.append("matrix not built")
     stack.set_visible_child_name("journal")
