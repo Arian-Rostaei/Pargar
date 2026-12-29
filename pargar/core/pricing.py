@@ -111,3 +111,111 @@ def implied_vol(kind: str, market: float, s: float, k: float, days: float, r: fl
         nxt = vol - diff / vega if vega > 1e-10 else (lo + hi) / 2
         vol = nxt if lo < nxt < hi else (lo + hi) / 2
     return vol
+
+
+# --- اختیار آمریکایی: درخت دوجمله‌ای کاکس-راس-روبینشتاین با بازده سود نقدی پیوسته
+def crr_price(kind: str, s: float, k: float, days: float, r: float, vol: float,
+              q: float = 0.0, steps: int = 200, american: bool = True) -> float:
+    """Cox-Ross-Rubinstein binomial price with continuous dividend yield q."""
+    _check(s, k)
+    t = days / DAYS_IN_YEAR
+    intr = intrinsic(kind, s, k)
+    if t <= 0:
+        return intr
+    if vol <= 0:
+        fwd = s * math.exp(-q * t) - k * math.exp(-r * t)
+        eur = max(fwd if kind == "call" else -fwd, 0.0)
+        return max(eur, intr) if american else eur
+    n = max(int(steps), 1)
+    dt_ = t / n
+    u = math.exp(vol * math.sqrt(dt_))
+    d = 1.0 / u
+    a = math.exp((r - q) * dt_)
+    p = (a - d) / (u - d)
+    p = min(max(p, 0.0), 1.0)
+    disc = math.exp(-r * dt_)
+    pu, pd = disc * p, disc * (1.0 - p)
+    u2 = u * u
+    call = kind == "call"
+    # قیمت‌های سهم در سررسید
+    st = [s * d ** n]
+    for _ in range(n):
+        st.append(st[-1] * u2)
+    vals = [max(x - k, 0.0) if call else max(k - x, 0.0) for x in st]
+    for i in range(n - 1, -1, -1):
+        vals = [pd * vals[j] + pu * vals[j + 1] for j in range(i + 1)]
+        if american:
+            base = s * d ** i
+            if call:
+                x = base
+                for j in range(i + 1):
+                    ex = x - k
+                    if ex > vals[j]:
+                        vals[j] = ex
+                    x *= u2
+            else:
+                x = base
+                for j in range(i + 1):
+                    ex = k - x
+                    if ex > vals[j]:
+                        vals[j] = ex
+                    x *= u2
+    return vals[0]
+
+
+def american_price(kind: str, s: float, k: float, days: float, r: float, vol: float,
+                   q: float = 0.0, steps: int = 200) -> float:
+    """میانگین دو درخت n و n+1 مرحله‌ای تا نوسان زوج و فرد بودن تعداد مراحل کم شود."""
+    return 0.5 * (crr_price(kind, s, k, days, r, vol, q, steps)
+                  + crr_price(kind, s, k, days, r, vol, q, steps + 1))
+
+
+def fd_greeks(kind: str, s: float, k: float, days: float, r: float, vol: float,
+              price_fn) -> Greeks:
+    """یونانی‌ها با تفاضل محدود روی هر تابع قیمت (s, days, r, vol) -> price."""
+    _check(s, k)
+    p0 = price_fn(s, days, r, vol)
+    intr = intrinsic(kind, s, k)
+    if days <= 0:
+        itm = intr > 0
+        delta = (1.0 if itm else 0.0) if kind == "call" else (-1.0 if itm else 0.0)
+        return Greeks(p0, delta, 0.0, 0.0, 0.0, 0.0, intr, p0 - intr)
+    h = s * 0.01
+    up = price_fn(s + h, days, r, vol)
+    dn = price_fn(s - h, days, r, vol)
+    delta = (up - dn) / (2 * h)
+    gamma = (up - 2 * p0 + dn) / (h * h)
+    if days >= 1:
+        theta = price_fn(s, days - 1, r, vol) - p0
+    else:
+        theta = (intr - p0) / max(days, 1e-9)
+    if vol > 0.011:
+        vega = (price_fn(s, days, r, vol + 0.01) - price_fn(s, days, r, vol - 0.01)) / 2
+    else:
+        vega = price_fn(s, days, r, vol + 0.01) - p0
+    rho = (price_fn(s, days, r + 0.01, vol) - price_fn(s, days, r - 0.01, vol)) / 2
+    return Greeks(p0, delta, gamma, theta, vega, rho, intr, p0 - intr)
+
+
+def implied_vol_bisect(kind: str, market: float, s: float, k: float, days: float, r: float,
+                       price_fn, tol: float = 1e-6, max_iter: int = 60) -> float | None:
+    """نوسان ضمنی با دوبخشی روی هر تابع قیمت (vol) -> price."""
+    _check(s, k)
+    if days <= 0 or market <= 0:
+        return None
+    lo, hi = 1e-4, 5.0
+    plo, phi = price_fn(lo), price_fn(hi)
+    if market < plo - 1e-9 or market > phi:
+        return None
+    for _ in range(max_iter):
+        mid = 0.5 * (lo + hi)
+        pm = price_fn(mid)
+        if abs(pm - market) < tol * max(1.0, market):
+            return mid
+        if pm > market:
+            hi = mid
+        else:
+            lo = mid
+        if hi - lo < 1e-6:
+            break
+    return 0.5 * (lo + hi)

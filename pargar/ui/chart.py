@@ -8,7 +8,8 @@ gi.require_version("Gsk", "4.0")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, Graphene, Gsk, Gtk  # noqa: E402
 
-from .common import fnum  # noqa: E402
+from ..i18n import t  # noqa: E402
+from .common import fprice, short_money  # noqa: E402
 
 PAD_L, PAD_R, PAD_T, PAD_B = 70, 16, 16, 34
 
@@ -22,17 +23,6 @@ def _rgba(r, g, b, a=1.0) -> Gdk.RGBA:
 GREEN = _rgba(0.18, 0.76, 0.49)
 RED = _rgba(0.88, 0.11, 0.14)
 BLUE = _rgba(0.21, 0.52, 0.89)
-
-
-def _short(v: float) -> str:
-    a = abs(v)
-    if a >= 1e9:
-        return fnum(v / 1e9, 1) + " میلیارد"
-    if a >= 1e6:
-        return fnum(v / 1e6, 1) + " م"
-    if a >= 1e3:
-        return fnum(v / 1e3, 0) + " هزار"
-    return fnum(v, 0)
 
 
 class PayoffChart(Gtk.Widget):
@@ -80,7 +70,7 @@ class PayoffChart(Gtk.Widget):
         fg = self.get_color()
         grid = _rgba(fg.red, fg.green, fg.blue, 0.15)
         if not self.expiry:
-            self._text(snap, "پایه‌ای اضافه کنید", w / 2, h / 2, fg, "center")
+            self._text(snap, t("chart.empty"), w / 2, h / 2, fg, "center")
             return
         xs = [p[0] for p in self.expiry]
         ys = [p[1] for p in self.expiry] + [p[1] for p in self.today] + [0.0]
@@ -104,7 +94,7 @@ class PayoffChart(Gtk.Widget):
             if b > a:
                 r = Graphene.Rect().init(X(a), PAD_T, X(b) - X(a), ph)
                 snap.append_color(_rgba(BLUE.red, BLUE.green, BLUE.blue, 0.07), r)
-                self._text(snap, "±۱σ", (X(a) + X(b)) / 2, PAD_T + 8, BLUE, "center")
+                self._text(snap, t("chart.band"), (X(a) + X(b)) / 2, PAD_T + 8, BLUE, "center")
         # ناحیهٔ سود و زیان
         for (sa, va), (sb, vb) in zip(self.expiry, self.expiry[1:]):
             col = GREEN if (va + vb) / 2 >= 0 else RED
@@ -115,10 +105,10 @@ class PayoffChart(Gtk.Widget):
         for i in range(5):
             v = y0 + (y1 - y0) * i / 4
             self._line(snap, [(PAD_L, Y(v)), (w - PAD_R, Y(v))], grid, 1)
-            self._text(snap, _short(v), PAD_L - 6, Y(v), fg, "right")
+            self._text(snap, short_money(v), PAD_L - 6, Y(v), fg, "right")
         for i in range(5):
             v = x0 + (x1 - x0) * i / 4
-            self._text(snap, fnum(v), X(v), h - PAD_B / 2, fg, "center")
+            self._text(snap, fprice(v), X(v), h - PAD_B / 2, fg, "center")
         self._line(snap, [(PAD_L, Y(0)), (w - PAD_R, Y(0))], _rgba(fg.red, fg.green, fg.blue, 0.6), 1.2)
         if self.spot and x0 <= self.spot <= x1:
             self._line(snap, [(X(self.spot), PAD_T), (X(self.spot), PAD_T + ph)], BLUE, 1.2, [4, 4])

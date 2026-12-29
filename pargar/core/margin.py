@@ -52,3 +52,69 @@ def margin(kind: str, spot: float, strike: float, price: float, size: int = 1000
         if alt_per != per:
             alt = alt_per * qty
     return MarginResult(loss, i1, i2, v1, v2, per, per * qty, per * qty * min_ratio, alt)
+
+
+# --- آپشن سهام آمریکا (سبک Cboe / Reg T)
+@dataclass
+class USMarginResult:
+    otm: float            # مقدار خارج از پول بودن، هر سهم
+    a_part: float         # A×S − OTM
+    b_part: float         # B×S برای کال، B×K برای پوت
+    per_share: float      # پرمیوم + max(a_part, b_part)
+    per_contract: float
+    total: float
+
+
+def margin_us(kind: str, spot: float, strike: float, premium: float, mult: float = 100,
+              qty: float = 1, a: float = 0.20, b: float = 0.10) -> USMarginResult:
+    """Naked short option (Cboe/Reg T style):
+    call = premium + max(A·S − OTM, B·S); put = premium + max(A·S − OTM, B·K)."""
+    if spot <= 0 or strike <= 0 or mult <= 0 or qty <= 0:
+        raise ValueError("inputs must be positive")
+    otm = max(strike - spot, 0.0) if kind == "call" else max(spot - strike, 0.0)
+    a_part = a * spot - otm
+    b_part = b * spot if kind == "call" else b * strike
+    per_share = premium + max(a_part, b_part)
+    per_contract = per_share * mult
+    return USMarginResult(otm, a_part, b_part, per_share, per_contract, per_contract * qty)
+
+
+@dataclass
+class SpreadResult:
+    credit: bool          # اسپرد اعتباری (فروش گران‌تر) است؟
+    width: float          # فاصلهٔ دو قیمت اعمال
+    requirement: float    # وجه تضمین لازم
+    max_loss: float       # بیشترین زیان (مثبت)
+
+
+def spread_us(kind: str, short_strike: float, long_strike: float, short_premium: float,
+              long_premium: float, mult: float = 100, qty: float = 1) -> SpreadResult:
+    """Vertical spread with the same expiry: defined risk, requirement = max loss basis.
+    Credit spread: requirement = width × mult × qty; debit spread: paid in full, no margin."""
+    width = abs(long_strike - short_strike)
+    credit = (long_strike > short_strike) if kind == "call" else (long_strike < short_strike)
+    net = (short_premium - long_premium) * mult * qty   # مثبت = دریافتی
+    if credit:
+        req = width * mult * qty
+        return SpreadResult(True, width, req, max(req - net, 0.0))
+    return SpreadResult(False, width, 0.0, max(-net, 0.0))
+
+
+# --- آپشن رمزارز (تقریب سبک دریبیت، واحد دلار)
+@dataclass
+class CryptoMarginResult:
+    otm: float
+    ratio: float          # max(base − OTM/S, minimum)
+    per_contract: float
+    total: float
+
+
+def margin_crypto(kind: str, spot: float, strike: float, premium: float, qty: float = 1,
+                  base: float = 0.15, minimum: float = 0.10, size: float = 1) -> CryptoMarginResult:
+    """Approximate initial margin for a short option: max(base − OTM/S, minimum)·S + premium."""
+    if spot <= 0 or strike <= 0 or qty <= 0:
+        raise ValueError("inputs must be positive")
+    otm = max(strike - spot, 0.0) if kind == "call" else max(spot - strike, 0.0)
+    ratio = max(base - otm / spot, minimum)
+    per = (ratio * spot + premium) * size
+    return CryptoMarginResult(otm, ratio, per, per * qty)

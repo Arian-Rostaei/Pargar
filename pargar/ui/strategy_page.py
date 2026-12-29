@@ -9,14 +9,24 @@ from gi.repository import Adw, Gtk  # noqa: E402
 
 import datetime as dt  # noqa: E402
 
-from ..core import jalali, pricing, strategy  # noqa: E402
+from ..core import strategy  # noqa: E402
 from ..core.strategy import Leg  # noqa: E402
+from ..i18n import t  # noqa: E402
 from .chart import PayoffChart  # noqa: E402
-from .common import choice_row, fnum, frial, num_row, out_row, read, switch_row  # noqa: E402
-from .pages import MARKET_KEYS, MARKET_NAMES  # noqa: E402
+from .common import (CTX, ccy_name, choice_row, fdate, fmoney, fnum, fpct, fprice, fqty,  # noqa: E402
+                     money_units, num_row, num_text, out_row, read, switch_row, to_display)
+from .pages import DEFAULTS, EXCHANGE_KEYS, exchange_names  # noqa: E402
 
-LEG_KINDS = ["اختیار خرید (کال)", "اختیار فروش (پوت)", "سهم"]
 LEG_KIND_KEYS = ["call", "put", "stock"]
+
+
+def leg_kinds(key: str) -> list[str]:
+    return [t("kind.call_long"), t("kind.put_long"), t("kind.underlying_" + key)]
+
+
+def leg_label(leg: Leg, key: str) -> str:
+    names = {"call": t("kind.call"), "put": t("kind.put"), "stock": t("kind.underlying_" + key)}
+    return t("leg.label", side=t("side." + leg.side), kind=names[leg.kind])
 
 
 class StrategyPage(Gtk.Box):
@@ -25,30 +35,39 @@ class StrategyPage(Gtk.Box):
         self.app_state = app_state
         self.window = window
         self.legs: list[Leg] = []
+        self.key = app_state.market_key
+        dfl = DEFAULTS[self.key]
         page = Adw.PreferencesPage()
         self.append(page)
         page.set_vexpand(True)
         u = self.recalc
 
-        g = Adw.PreferencesGroup(title="بازار", description="قیمت‌ها به ریال")
-        self.spot = num_row("قیمت سهم پایه", "10000", u)
-        self.days = num_row("روز تا سررسید", "30", u)
-        self.vol = num_row("نوسان سالانه (٪)", "40", u)
-        self.rate = num_row("نرخ بهره (٪)", f"{app_state.rate_pct:g}", u)
-        self.market = choice_row("بازار", MARKET_NAMES, u)
-        self.fund = switch_row("دارایی پایه صندوق است", "مالیات تسویهٔ فیزیکی ندارد", u)
-        for w in (self.spot, self.days, self.vol, self.rate, self.market, self.fund):
+        g = Adw.PreferencesGroup(title=t("strategy.market"),
+                                 description=t("common.inputs_outputs", ccy=ccy_name(CTX.native),
+                                               out=ccy_name(CTX.display)))
+        self.spot = num_row(t("field.spot_" + self.key), dfl["spot"], u)
+        self.days = num_row(t("field.days"), "30", u)
+        self.vol = num_row(t("field.vol"), dfl["vol"], u)
+        self.rate = num_row(t("field.rate_short"), f"{app_state.rate_pct():g}", u)
+        self.q = num_row(t("field.div_yield"), "0", u)
+        self.market = choice_row(t("field.exchange"), exchange_names(), u)
+        self.fund = switch_row(t("field.fund"), t("strategy.fund_sub"), u)
+        for w in (self.spot, self.days, self.vol, self.rate, self.q, self.market, self.fund):
             g.add(w)
+        self.q.set_visible(self.key == "us")
+        self.market.set_visible(self.key == "tse")
+        self.fund.set_visible(self.key == "tse")
         page.add(g)
 
-        lg = Adw.PreferencesGroup(title="پایه‌ها")
+        lg = Adw.PreferencesGroup(title=t("strategy.legs"))
         bar = Gtk.Box(spacing=6)
-        self.preset = Gtk.DropDown.new_from_strings(["الگوی آماده…"] + list(strategy.PRESETS))
+        self.preset = Gtk.DropDown.new_from_strings(
+            [t("strategy.preset")] + [t("preset." + k) for k in strategy.PRESETS])
         self.preset.connect("notify::selected", self.on_preset)
-        add = Gtk.Button(icon_name="list-add-symbolic", tooltip_text="افزودن پایه")
+        add = Gtk.Button(icon_name="list-add-symbolic", tooltip_text=t("strategy.add_leg"))
         add.add_css_class("flat")
         add.connect("clicked", lambda *_: self.edit_leg(None))
-        clear = Gtk.Button(icon_name="edit-clear-all-symbolic", tooltip_text="پاک کردن همه")
+        clear = Gtk.Button(icon_name="edit-clear-all-symbolic", tooltip_text=t("strategy.clear"))
         clear.add_css_class("flat")
         clear.connect("clicked", lambda *_: self.set_legs([]))
         for w in (self.preset, add, clear):
@@ -59,8 +78,8 @@ class StrategyPage(Gtk.Box):
         lg.add(self.leg_list)
         page.add(lg)
 
-        cg = Adw.PreferencesGroup(title="نمودار سود و زیان",
-                                  description="خط پر: سررسید با همهٔ هزینه‌ها · خط‌چین آبی: امروز (بلک‌شولز) · نوار آبی: حرکت مورد انتظار")
+        cg = Adw.PreferencesGroup(title=t("strategy.chart"),
+                                  description=t("strategy.chart_desc", model=t("model." + self.key)))
         self.chart = PayoffChart()
         frame = Gtk.Frame()
         frame.set_child(self.chart)
@@ -68,13 +87,12 @@ class StrategyPage(Gtk.Box):
         page.add(cg)
 
         # ماتریس سود و زیان
-        mg = Adw.PreferencesGroup(title="ماتریس سود و زیان",
-                                  description="قیمت سهم پایه در برابر زمان؛ ستون آخر سررسید با همهٔ هزینه‌ها")
+        mg = Adw.PreferencesGroup(title=t("matrix.title"), description=t("matrix.desc_" + self.key))
         mbar = Gtk.Box(spacing=6)
-        self.m_step = Gtk.DropDown.new_from_strings(["گام ۲٪", "گام ۵٪", "گام ۱۰٪"])
+        self.m_step = Gtk.DropDown.new_from_strings([t("matrix.step", pct=fpct(x, 0)) for x in (2, 5, 10)])
         self.m_step.set_selected(1)
         self.m_step.connect("notify::selected", lambda *_: self.recalc())
-        mexp = Gtk.Button(icon_name="document-save-symbolic", tooltip_text="ذخیرهٔ ماتریس (CSV)")
+        mexp = Gtk.Button(icon_name="document-save-symbolic", tooltip_text=t("matrix.save"))
         mexp.add_css_class("flat")
         mexp.connect("clicked", self.on_export_matrix)
         mbar.append(self.m_step)
@@ -90,19 +108,20 @@ class StrategyPage(Gtk.Box):
         page.add(mg)
         self.matrix = None
 
-        sg = Adw.PreferencesGroup(title="خلاصهٔ موقعیت")
-        self.o_net = out_row("پرمیوم خالص")
-        self.o_fees = out_row("کارمزد باز کردن")
-        self.o_maxp = out_row("بیشترین سود در سررسید")
-        self.o_maxl = out_row("بیشترین زیان در سررسید")
-        self.o_be = out_row("نقطه‌های سربه‌سر")
-        self.o_rr = out_row("نسبت سود به زیان")
-        self.o_pop = out_row("احتمال سود در سررسید")
-        self.o_ev = out_row("سود و زیان مورد انتظار")
-        self.o_move = out_row("حرکت مورد انتظار تا سررسید (۱σ)")
-        self.o_delta = out_row("دلتای کل (معادل سهم)")
-        self.o_theta = out_row("تتای کل (ریال در روز)")
-        self.o_vega = out_row("وگای کل (ریال برای ۱٪ نوسان)")
+        sg = Adw.PreferencesGroup(title=t("summary.title"),
+                                  description=t("common.outputs_in", ccy=ccy_name(CTX.display)))
+        self.o_net = out_row(t("summary.net"))
+        self.o_fees = out_row(t("summary.fees"))
+        self.o_maxp = out_row(t("summary.maxp"))
+        self.o_maxl = out_row(t("summary.maxl"))
+        self.o_be = out_row(t("summary.be"))
+        self.o_rr = out_row(t("summary.rr"))
+        self.o_pop = out_row(t("summary.pop"))
+        self.o_ev = out_row(t("summary.ev"))
+        self.o_move = out_row(t("summary.move"))
+        self.o_delta = out_row(t("summary.delta_" + self.key))
+        self.o_theta = out_row(t("summary.theta", ccy=ccy_name(CTX.display)))
+        self.o_vega = out_row(t("summary.vega", ccy=ccy_name(CTX.display)))
         self.out_rows = (self.o_net, self.o_fees, self.o_maxp, self.o_maxl, self.o_be, self.o_rr,
                          self.o_pop, self.o_ev, self.o_move, self.o_delta, self.o_theta, self.o_vega)
         for w in self.out_rows:
@@ -113,9 +132,14 @@ class StrategyPage(Gtk.Box):
 
     # --- ورودی‌ها
     def params(self):
-        return (read(self.spot, minimum=1e-9), read(self.days, minimum=0),
-                read(self.vol, minimum=0) / 100, read(self.rate, minimum=-100) / 100,
-                MARKET_KEYS[self.market.get_selected()], self.fund.switch.get_active())
+        spot = read(self.spot, minimum=1e-9)
+        days = read(self.days, minimum=0)
+        vol = read(self.vol, minimum=0) / 100
+        r = read(self.rate, minimum=-100) / 100
+        q = read(self.q, default=0.0) / 100 if self.key == "us" else 0.0
+        mk = self.app_state.market(exchange=EXCHANGE_KEYS[self.market.get_selected()],
+                                   fund=self.fund.switch.get_active(), q=q, spot=spot)
+        return spot, days, vol, r, mk
 
     def on_preset(self, dd, _):
         i = dd.get_selected()
@@ -124,19 +148,10 @@ class StrategyPage(Gtk.Box):
         name = list(strategy.PRESETS)[i - 1]
         dd.set_selected(0)
         try:
-            spot, days, vol, r, *_ = self.params()
+            spot, days, vol, r, mk = self.params()
         except ValueError:
             return
-        step = max(round(spot * 0.1, -2), 1)
-        base = round(spot, -2) or spot
-        legs = []
-        for kind, side, off in strategy.PRESETS[name]:
-            if kind == "stock":
-                legs.append(Leg("stock", side, 0, spot, 1, 1000))
-            else:
-                k = max(base + off * step, step)
-                legs.append(Leg(kind, side, k, round(pricing.bs_price(kind, spot, k, days, r, vol)), 1, 1000))
-        self.set_legs(legs)
+        self.set_legs(strategy.build_preset(name, spot, days, r, vol, mk))
 
     def set_legs(self, legs):
         self.legs = legs
@@ -147,38 +162,42 @@ class StrategyPage(Gtk.Box):
         while (child := self.leg_list.get_first_child()) is not None:
             self.leg_list.remove(child)
         if not self.legs:
-            row = Adw.ActionRow(title="هنوز پایه‌ای نیست", subtitle="یک الگوی آماده انتخاب کنید یا با + پایه اضافه کنید")
+            row = Adw.ActionRow(title=t("strategy.no_legs"), subtitle=t("strategy.no_legs_sub"))
             self.leg_list.append(row)
             return
         for i, leg in enumerate(self.legs):
             if leg.kind == "stock":
-                sub = f"{fnum(leg.units)} سهم به قیمت {fnum(leg.price)}"
+                sub = t("leg.stock_sub_" + self.key, units=fqty(leg.units), price=fprice(leg.price))
             else:
-                sub = (f"اعمال {fnum(leg.strike)} · پرمیوم {fnum(leg.price)} · "
-                       f"{fnum(leg.qty)} قرارداد × {fnum(leg.size)}")
-            row = Adw.ActionRow(title=leg.label(), subtitle=sub, activatable=True)
+                sub = t("leg.option_sub", strike=fprice(leg.strike), price=fprice(leg.price),
+                        qty=fqty(leg.qty), size=fqty(leg.size))
+            row = Adw.ActionRow(title=leg_label(leg, self.key), subtitle=sub, activatable=True)
             row.connect("activated", lambda _r, i=i: self.edit_leg(i))
-            rm = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, tooltip_text="حذف")
+            rm = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, tooltip_text=t("common.delete"))
             rm.add_css_class("flat")
             rm.connect("clicked", lambda _b, i=i: self.set_legs(self.legs[:i] + self.legs[i + 1:]))
             row.add_suffix(rm)
             self.leg_list.append(row)
 
     def edit_leg(self, idx):
-        leg = self.legs[idx] if idx is not None else Leg("call", "long", 10000, 500, 1, 1000)
-        dlg = Adw.AlertDialog(heading="ویرایش پایه" if idx is not None else "پایهٔ تازه")
+        dfl = DEFAULTS[self.key]
+        mk_size = self.app_state.market().default_size
+        leg = self.legs[idx] if idx is not None else Leg("call", "long", float(dfl["strike"]),
+                                                         float(dfl["price"]), 1, mk_size)
+        dlg = Adw.AlertDialog(heading=t("leg.edit") if idx is not None else t("leg.new"))
         grp = Adw.PreferencesGroup()
-        kind = choice_row("نوع", LEG_KINDS, selected=LEG_KIND_KEYS.index(leg.kind))
-        side = choice_row("جهت", ["خرید", "فروش"], selected=0 if leg.side == "long" else 1)
-        strike = num_row("قیمت اعمال", str(int(leg.strike)))
-        price = num_row("پرمیوم یا قیمت سهم (هر سهم)", str(int(leg.price)))
-        qty = num_row("تعداد", str(leg.qty))
-        size = num_row("اندازهٔ قرارداد", str(leg.size))
+        kind = choice_row(t("field.kind"), leg_kinds(self.key), selected=LEG_KIND_KEYS.index(leg.kind))
+        side = choice_row(t("leg.direction"), [t("side.long"), t("side.short")],
+                          selected=0 if leg.side == "long" else 1)
+        strike = num_row(t("field.strike"), num_text(leg.strike))
+        price = num_row(t("leg.price_" + self.key), num_text(leg.price))
+        qty = num_row(t("field.qty"), num_text(leg.qty))
+        size = num_row(t("field.size_" + self.key), num_text(leg.size))
         for w in (kind, side, strike, price, qty, size):
             grp.add(w)
         dlg.set_extra_child(grp)
-        dlg.add_response("cancel", "انصراف")
-        dlg.add_response("ok", "ذخیره")
+        dlg.add_response("cancel", t("common.cancel"))
+        dlg.add_response("ok", t("common.save"))
         dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
         dlg.set_default_response("ok")
 
@@ -187,13 +206,16 @@ class StrategyPage(Gtk.Box):
                 return
             try:
                 k = LEG_KIND_KEYS[kind.get_selected()]
+                frac = self.key == "crypto"
+                q = read(qty, minimum=0.1 if frac else 1)
                 new = Leg(k, "long" if side.get_selected() == 0 else "short",
                           read(strike, minimum=0) if k != "stock" else 0.0,
-                          read(price, minimum=0), int(read(qty, minimum=1)), int(read(size, minimum=1)))
+                          read(price, minimum=0), q if frac else int(q),
+                          read(size, minimum=1e-9) if frac else int(read(size, minimum=1)))
                 if k != "stock" and new.strike <= 0:
                     raise ValueError
             except ValueError:
-                self.window.toast("ورودی پایه نامعتبر بود")
+                self.window.toast(t("leg.invalid"))
                 return
             legs = list(self.legs)
             if idx is None:
@@ -216,29 +238,41 @@ class StrategyPage(Gtk.Box):
             self.fill_matrix(None)
             return
         try:
-            spot, days, vol, r, mk, fund = self.params()
+            spot, days, vol, r, mk = self.params()
         except ValueError:
             return
         lo, hi = strategy.price_range(self.legs, spot)
-        exp = strategy.curve(self.legs, lo, hi, market=mk, fund=fund)
-        today = strategy.curve(self.legs, lo, hi, today=True, days=days, r=r, vol=vol, market=mk) if days > 0 else []
-        s = strategy.summarize(self.legs, spot, days, r, vol, mk, fund)
-        st = strategy.stats(self.legs, spot, days, r, vol, mk, fund, summary=s)
+        conv = to_display
+        exp = [(x, conv(y)) for x, y in strategy.curve(self.legs, lo, hi, market=mk)]
+        today = ([(x, conv(y)) for x, y in
+                  strategy.curve(self.legs, lo, hi, n=121 if mk.american else 241, today=True,
+                                 days=days, r=r, vol=vol, market=mk)] if days > 0 else [])
+        s = strategy.summarize(self.legs, spot, days, r, vol, mk)
+        st = strategy.stats(self.legs, spot, days, r, vol, mk, summary=s)
         self.chart.set_data(exp, today, spot, st.range_1sd if days > 0 else None)
-        self.o_net.value.set_label(frial(s.net_premium, sign=True, pos='دریافتی', neg='پرداختی'))
-        self.o_fees.value.set_label(frial(s.total_fees_open))
-        self.o_maxp.value.set_label(frial(s.max_profit))
-        self.o_maxl.value.set_label(frial(s.max_loss))
-        self.o_be.value.set_label("، ".join(fnum(b) for b in s.breakevens) or "ندارد")
-        self.o_delta.value.set_label(fnum(s.delta, 0))
-        self.o_theta.value.set_label(fnum(s.theta_day))
-        self.o_vega.value.set_label(fnum(s.vega_pct))
-        self.o_rr.value.set_label("نامحدود" if st.risk_reward is None else f"۱ به {fnum(st.risk_reward, 2)}" if st.risk_reward > 0 else "بدون سود")
-        self.o_pop.value.set_label(f"{fnum(st.prob_profit * 100, 1)}٪")
-        self.o_ev.value.set_label(frial(st.expected_pnl, sign=True))
-        self.o_move.value.set_label(f"{fnum(st.move_1sd)} ریال، بین {fnum(st.range_1sd[0])} تا {fnum(st.range_1sd[1])}")
+        self.o_net.value.set_label(fmoney(s.net_premium, sign=True, pos=t("summary.received"),
+                                          neg=t("summary.paid")))
+        self.o_fees.value.set_label(fmoney(s.total_fees_open))
+        self.o_maxp.value.set_label(fmoney(s.max_profit))
+        self.o_maxl.value.set_label(fmoney(s.max_loss))
+        self.o_be.value.set_label(t("list_sep").join(fprice(b) for b in s.breakevens) or t("summary.none"))
+        self.o_delta.value.set_label(fnum(s.delta, 2 if self.key == "crypto" else 0))
+        dec = 2 if CTX.display == "USD" else 0
+        self.o_theta.value.set_label(fnum(conv(s.theta_day), dec))
+        self.o_vega.value.set_label(fnum(conv(s.vega_pct), dec))
+        if st.risk_reward is None:
+            rr = t("unlimited")
+        elif st.risk_reward > 0:
+            rr = t("summary.rr_fmt", one=fnum(1), x=fnum(st.risk_reward, 2))
+        else:
+            rr = t("summary.no_profit")
+        self.o_rr.value.set_label(rr)
+        self.o_pop.value.set_label(fpct(st.prob_profit * 100, 1))
+        self.o_ev.value.set_label(fmoney(st.expected_pnl, sign=True))
+        self.o_move.value.set_label(t("summary.move_fmt", move=fmoney(st.move_1sd, convert=False),
+                                      lo=fprice(st.range_1sd[0]), hi=fprice(st.range_1sd[1])))
         step = (2.0, 5.0, 10.0)[self.m_step.get_selected()]
-        self.fill_matrix(strategy.pnl_matrix(self.legs, spot, days, r, vol, mk, fund, step_pct=step))
+        self.fill_matrix(strategy.pnl_matrix(self.legs, spot, days, r, vol, mk, step_pct=step))
 
     # --- ماتریس
     def fill_matrix(self, m):
@@ -246,42 +280,45 @@ class StrategyPage(Gtk.Box):
         while (c := self.m_grid.get_first_child()) is not None:
             self.m_grid.remove(c)
         if m is None:
-            self.m_grid.attach(Gtk.Label(label="پایه‌ای اضافه کنید", css_classes=["dim-label"]), 0, 0, 1, 1)
+            self.m_grid.attach(Gtk.Label(label=t("chart.empty"), css_classes=["dim-label"]), 0, 0, 1, 1)
             return
         today = dt.date.today()
-        peak = max((abs(v) for row in m.values for v in row), default=1) or 1
-        unit, uname = (1e6, "میلیون ریال") if peak >= 1e8 else (1e3, "هزار ریال") if peak >= 1e5 else (1, "ریال")
-        head = Gtk.Label(label=f"قیمت پایه\nسود و زیان به {uname}", css_classes=["pnl-head"], xalign=0)
+        vals = [[to_display(v) for v in row] for row in m.values]
+        peak = max((abs(v) for row in vals for v in row), default=1) or 1
+        unit, uname = money_units(peak)
+        cell_dec = 2 if (CTX.display == "USD" and unit == 1 and peak < 100) else 0
+        head = Gtk.Label(label=t("matrix.head", unit=uname), css_classes=["pnl-head"], xalign=0)
         self.m_grid.attach(head, 0, 0, 1, 1)
         for j, d in enumerate(m.days_left):
             if d <= 0:
-                t = "سررسید"
+                txt = t("matrix.expiry")
             elif j == 0:
-                t = f"امروز ({fnum(d)} روز)"
+                txt = t("matrix.today", days=fnum(d))
             else:
-                t = f"{fnum(d)} روز مانده"
-            date = jalali.fmt(today + dt.timedelta(days=round(m.days_left[0] - d)))
-            lbl = Gtk.Label(label=f"{t}\n{date}", css_classes=["pnl-head"], justify=Gtk.Justification.CENTER)
+                txt = t("matrix.days_left", days=fnum(d))
+            date = fdate(today + dt.timedelta(days=round(m.days_left[0] - d)))
+            lbl = Gtk.Label(label=f"{txt}\n{date}", css_classes=["pnl-head"], justify=Gtk.Justification.CENTER)
             self.m_grid.attach(lbl, j + 1, 0, 1, 1)
         spot_i = len(m.prices) // 2
-        for i, (p, row) in enumerate(zip(m.prices, m.values)):
+        for i, (p, row) in enumerate(zip(m.prices, vals)):
             pct = (p / m.prices[spot_i] - 1) * 100
-            ptxt = fnum(p) + ("" if i == spot_i else f"  ({fnum(abs(pct))}٪ {'بالاتر' if pct > 0 else 'پایین‌تر'})")
+            ptxt = fprice(p) + ("" if i == spot_i else "  " + t(
+                "matrix.above" if pct > 0 else "matrix.below", pct=fpct(abs(pct), 0)))
             pl = Gtk.Label(label=ptxt, css_classes=["pnl-head"] + (["pnl-spot"] if i == spot_i else []), xalign=0)
             self.m_grid.attach(pl, 0, i + 1, 1, 1)
             for j, v in enumerate(row):
                 f = abs(v) / peak
                 lvl = 0 if f < 0.02 else 1 if f < 0.34 else 2 if f < 0.67 else 3
                 cls = "pnl-z" if lvl == 0 else ("pnl-p" if v > 0 else "pnl-n") + str(lvl)
-                cell = Gtk.Label(label=fnum(v / unit), css_classes=["pnl-cell", cls], hexpand=True)
-                cell.set_tooltip_text(frial(v, sign=True))
+                cell = Gtk.Label(label=fnum(v / unit, cell_dec), css_classes=["pnl-cell", cls], hexpand=True)
+                cell.set_tooltip_text(fmoney(m.values[i][j], sign=True))
                 self.m_grid.attach(cell, j + 1, i + 1, 1, 1)
 
     def on_export_matrix(self, *_):
         m = self.matrix
         if m is None:
             return
-        dlg = Gtk.FileDialog(title="ذخیرهٔ ماتریس سود و زیان", initial_name="pargar-matrix.csv")
+        dlg = Gtk.FileDialog(title=t("matrix.save_title"), initial_name="pargar-matrix.csv")
 
         def done(d, res):
             try:
@@ -291,7 +328,8 @@ class StrategyPage(Gtk.Box):
             import csv
             with open(f.get_path(), "w", newline="", encoding="utf-8-sig") as fh:
                 w = csv.writer(fh)
-                w.writerow(["price"] + [f"days_left_{d:g}" for d in m.days_left])
+                w.writerow(["price"] + [f"days_left_{d:g}" for d in m.days_left]
+                           + [f"currency={CTX.display}"])
                 for p, row in zip(m.prices, m.values):
-                    w.writerow([round(p)] + [round(v) for v in row])
+                    w.writerow([round(p, 2)] + [round(to_display(v), 2) for v in row])
         dlg.save(self.window, None, done)
