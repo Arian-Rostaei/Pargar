@@ -1,7 +1,7 @@
 Name:           pargar
-Version:        %{?pargar_version}%{!?pargar_version:0.2.0}
+Version:        %{?pargar_version}%{!?pargar_version:0.3.0}
 Release:        1%{?dist}
-Summary:        Options calculator and trade journal for the Tehran Stock Exchange
+Summary:        Options calculator and trade journal for Tehran, US and crypto options
 License:        GPL-3.0-or-later
 URL:            https://github.com/Arian-Rostaei/Pargar
 Source0:        pargar-%{version}.tar.gz
@@ -12,9 +12,11 @@ Requires:       gtk4 >= 4.14
 Requires:       libadwaita >= 1.5
 
 %description
-Offline tool for Iranian stock options: Black-Scholes price, Greeks,
-implied volatility, strategy payoff chart, seller margin, fees and a
-trade journal with realized profit after fees. Persian interface.
+Offline options tool for the Tehran Stock Exchange, US equity options
+and crypto options: Black-Scholes and American binomial prices, Greeks,
+implied volatility, strategy payoff chart and P&L matrix, seller margin,
+fees and a trade journal with realized profit after fees. Persian and
+English interface.
 
 %prep
 %autosetup -n pargar-%{version}
@@ -34,5 +36,7 @@ rm -rf %{buildroot}%{_datadir}/licenses/pargar
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Arian_Rostaei.Pargar.svg
 
 %changelog
+* Tue Dec 29 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.3.0-1
+- English interface, US and crypto options, display currency
 * Mon Dec 28 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.1.2-1
 - Packages for Fedora, Debian and Arch

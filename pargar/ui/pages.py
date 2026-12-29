@@ -45,7 +45,9 @@ def unit_word(key: str) -> str:
 
 def _greek_num(x: float) -> str:
     v = to_display(x)
-    return fnum(v, 4 if CTX.display == "USD" else 1)
+    if CTX.display == "USD":
+        return fnum(v, 2 if abs(v) >= 1 else 4)
+    return fnum(v, 1)
 
 
 def _add(group, rows):

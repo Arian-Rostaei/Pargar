@@ -5,19 +5,19 @@
   <project_license>GPL-3.0-or-later</project_license>
   <name>Pargar</name>
   <name xml:lang="fa">پرگار</name>
-  <summary>Options calculator and trade journal for Iranian markets</summary>
-  <summary xml:lang="fa">محاسبه و حساب‌وکتاب اختیار معامله در بورس تهران</summary>
+  <summary>Options calculator and trade journal for Tehran, US and crypto options</summary>
+  <summary xml:lang="fa">محاسبه و حساب‌وکتاب اختیار معامله در بورس تهران، آمریکا و رمزارز</summary>
   <developer id="io.github.arian_rostaei">
     <name>Arian Rostaei</name>
     <name xml:lang="fa">آرین روستائی</name>
   </developer>
   <description>
-    <p>Pargar is an offline toolkit for traders of stock options on the Tehran Stock Exchange and Iran Fara Bourse. All prices are in rials and dates are in the Solar Hijri calendar.</p>
-    <p xml:lang="fa">پرگار ابزاری آفلاین برای معامله‌گران اختیار معاملهٔ بورس تهران و فرابورس است. همهٔ قیمت‌ها به ریال و تاریخ‌ها شمسی است.</p>
+    <p>Pargar is an offline toolkit for options traders on the Tehran Stock Exchange and Iran Fara Bourse, US equity options and crypto options. The interface is in Persian or English, and amounts can be shown in rials or US dollars at a rate you set. You type every price yourself; nothing is fetched from the internet.</p>
+    <p xml:lang="fa">پرگار ابزاری آفلاین برای معامله‌گران اختیار معامله در بورس تهران و فرابورس، آپشن سهام آمریکا و آپشن رمزارز است، با رابط فارسی و انگلیسی.</p>
     <ul>
-      <li>Black-Scholes price, Greeks and implied volatility</li>
+      <li>Black-Scholes price for Tehran and crypto, American binomial pricing with dividend yield for US options, Greeks and implied volatility</li>
       <li>Multi-leg strategy builder with a profit and loss chart</li>
-      <li>Seller margin with the exchange's own formula</li>
+      <li>Seller margin: Tehran exchange formula, Cboe/Reg T style for US options, Deribit-style approximation for crypto</li>
       <li>Trading and exercise fees, delivery tax and breakeven</li>
       <li>Trade journal with open positions and realized profit after fees</li>
     </ul>
@@ -40,6 +40,11 @@
     <category>Finance</category>
   </categories>
   <releases>
+    <release version="0.3.0" date="2026-12-29">
+      <description>
+        <p>English interface alongside Persian, US equity options (American exercise, binomial pricing, US fees and margin) and crypto options (cash settled, Deribit-style fees and margin), display in rials or US dollars at a manual rate, and a market column in the trade journal.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-28">
       <description>
         <p>Profit and loss matrix, probability of profit, expected move, risk/reward, ten new strategy presets and the Vazirmatn font.</p>

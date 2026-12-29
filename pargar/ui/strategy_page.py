@@ -42,9 +42,9 @@ class StrategyPage(Gtk.Box):
         page.set_vexpand(True)
         u = self.recalc
 
-        g = Adw.PreferencesGroup(title=t("strategy.market"),
-                                 description=t("common.inputs_outputs", ccy=ccy_name(CTX.native),
-                                               out=ccy_name(CTX.display)))
+        desc = (t("common.inputs_in", ccy=ccy_name(CTX.native)) if CTX.native == CTX.display else
+                t("common.inputs_outputs", ccy=ccy_name(CTX.native), out=ccy_name(CTX.display)))
+        g = Adw.PreferencesGroup(title=t("strategy.market"), description=desc)
         self.spot = num_row(t("field.spot_" + self.key), dfl["spot"], u)
         self.days = num_row(t("field.days"), "30", u)
         self.vol = num_row(t("field.vol"), dfl["vol"], u)

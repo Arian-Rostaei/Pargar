@@ -226,6 +226,7 @@ def _run(app):
     calc = stack.get_child_by_name("calc")
     calc.market.set_text("3.10")
     pump(0.3)
+    scroll_to(calc, 0.55)
     shot(win, "8c-en-us-calc")
     stack.set_visible_child_name("fees")
     check_texts(win, "en-us-fees", "en")
