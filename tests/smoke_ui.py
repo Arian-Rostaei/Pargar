@@ -53,11 +53,18 @@ def pump(seconds=0.6):
 
 def shot(win, name):
     pump()
-    w, h = win.get_width(), win.get_height()
-    paintable = Gtk.WidgetPaintable.new(win)
-    snap = Gtk.Snapshot()
-    paintable.snapshot(snap, w, h)
-    node = snap.to_node()
+    node = None
+    for _ in range(4):
+        # در ویندوز گاهی یک قاب خالی می‌آید؛ چند بار دوباره تلاش می‌کنیم
+        w, h = win.get_width(), win.get_height()
+        paintable = Gtk.WidgetPaintable.new(win)
+        snap = Gtk.Snapshot()
+        paintable.snapshot(snap, w, h)
+        node = snap.to_node()
+        if node is not None:
+            break
+        win.queue_draw()
+        pump(0.5)
     if node is None:
         errors.append(f"no render node for {name}")
         return
