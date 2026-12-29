@@ -91,6 +91,25 @@ flatpak install --user pargar io.github.Arian_Rostaei.Pargar
 
 فایل `Pargar-macos-arm64.zip` را از Releases بگیرید، باز کنید و `Pargar.app` را به Applications بکشید. چون برنامه امضای اپل ندارد، بار اول روی آن راست‌کلیک کنید و «Open» را بزنید (یا در ترمینال: `xattr -dr com.apple.quarantine /Applications/Pargar.app`).
 
+### اندروید (نسخهٔ ۰٫۵، آزمایشی)
+
+فایل `Pargar-0.5.0-android.apk` را از [صفحهٔ انتشار اندروید](https://github.com/Arian-Rostaei/Pargar/releases/tag/android-v0.5.0) روی گوشی دانلود کنید و باز کنید. چون برنامه در گوگل‌پلی نیست:
+
+۱. اندروید می‌پرسد که آیا به مرورگر (یا برنامهٔ مدیریت فایل) اجازهٔ «نصب برنامه‌های ناشناس» (Install unknown apps) می‌دهید؛ آن را روشن کنید و برگردید. این اجازه را بعد از نصب می‌توانید در تنظیمات › برنامه‌ها › دسترسی ویژه خاموش کنید.
+۲. ممکن است Play Protect هشدار بدهد که برنامه را نمی‌شناسد؛ «جزئیات بیشتر» و بعد «نصب در هر صورت» (Install anyway) را بزنید.
+
+نیاز: اندروید ۷٫۰ (API 24) به بالا، پردازندهٔ ۶۴ بیتی (arm64 یا x86_64). برنامه هیچ مجوزی نمی‌خواهد، حتی اینترنت.
+
+نسخهٔ اندروید همان هستهٔ محاسباتی نسخهٔ رومیزی است با رابط جدا برای گوشی (BeeWare/Toga): انتخاب بازار و نوع قرارداد، واحد پول نمایش با خانهٔ «نرخ روز»، ماشین‌حساب (قیمت، یونانی‌ها، سربه‌سر)، استراتژی با نمودار سود و زیان و «اگر چه می‌شد»، وجه تضمین، کارمزد و نرخ ارزها، و دفتر معاملات (با خروجی CSV از راه «اشتراک‌گذاری»). فارسی یا انگلیسی (دکمهٔ بالای صفحه)، و حالت تیره همراه سیستم. صفحهٔ ابزارها، ماتریس سود و زیان و استراتژی‌های ذخیره‌شده هنوز فقط در نسخهٔ رومیزی هستند.
+
+APK با یک کلید «نصب دستی» امضا شده که عمداً در مخزن است (`android/signing`)، پس نسخه‌های بعدی روی همین نسخه نصب می‌شوند و داده‌ها می‌مانند؛ این امضا فقط ثبات به‌روزرسانی را تضمین می‌کند، نه هویت سازنده را. APK را فقط از همین صفحهٔ انتشار بگیرید.
+
+<div dir="ltr">
+
+**Android (0.5, early).** Download `Pargar-0.5.0-android.apk` from the [Android release](https://github.com/Arian-Rostaei/Pargar/releases/tag/android-v0.5.0) on your phone and open it. Allow your browser or file manager to *Install unknown apps* when Android asks, and if Play Protect warns that it doesn't recognise the app, choose *More details → Install anyway* (it is not on Google Play). Needs Android 7.0+ on a 64-bit phone; it requests no permissions at all, not even internet. The APK is signed with a deliberately public sideload key kept in `android/signing`, so later versions install over it and keep your journal; get the APK only from this repository's releases.
+
+</div>
+
 ### اجرای مستقیم از کد
 
 نیاز: پایتون ۳، GTK 4.14 به بالا و libadwaita 1.5 به بالا.
@@ -168,7 +187,18 @@ xvfb-run -a python3 tests/smoke_ui.py shots  # آزمون رابط و عکس ص�
 flatpak-builder --user --install --force-clean build io.github.Arian_Rostaei.Pargar.yml
 ```
 
-هستهٔ محاسباتی (`pargar/core`) به رابط کاربری وابسته نیست و جدا آزمون می‌شود.
+هستهٔ محاسباتی (`pargar/core`)، ترجمه‌ها (`pargar/i18n.py`)، قالب اعداد (`pargar/fmt.py`) و تنظیمات (`pargar/state.py`) به رابط کاربری وابسته نیستند و جدا آزمون می‌شوند.
+
+نسخهٔ اندروید در پوشهٔ `android/` است (رابط Toga در `android/src/pargar_mobile`، همان هستهٔ `pargar/`). ساخت APK روی لینوکس x86_64 یا مک:
+
+```bash
+cd android
+pip install briefcase==0.4.8
+briefcase create android && briefcase build android     # APK اشکال‌زدایی
+briefcase run android                                   # اجرا در شبیه‌ساز یا گوشی
+```
+
+گردش‌کار `.github/workflows/android.yml` در هر push نسخهٔ release را می‌سازد، امضا می‌کند، در شبیه‌ساز اجرا می‌کند و عکس صفحه می‌گیرد؛ با برچسب `android-v*` آن را منتشر می‌کند.
 
 ## مجوز
 

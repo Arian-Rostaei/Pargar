@@ -1,0 +1,51 @@
+# پرگار برای اندروید (BeeWare: Toga + Briefcase)
+# ساخت: از پوشهٔ android/ اجرا کنید:  briefcase create android && briefcase build android
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pargar-mobile"
+version = "0.5.0"
+description = "Offline options calculator and trade journal (Tehran, US, Europe, Asia, crypto)"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Arian-Rostaei/Pargar"
+
+[tool.briefcase]
+project_name = "Pargar"
+bundle = "io.github.Arian-Rostaei"
+
+[tool.briefcase.app.pargar_mobile]
+formal_name = "Pargar"
+description = "Offline options calculator and trade journal"
+long_description = "Options pricing, Greeks, strategy payoff, margin, fees and a trade journal. Fully offline."
+# هستهٔ مشترک (pargar/core، i18n، fmt، state) از پوشهٔ بالایی می‌آید
+sources = ["src/pargar_mobile", "../pargar"]
+icon = "icons/pargar"
+requires = []
+test_requires = ["pytest"]
+
+[tool.briefcase.app.pargar_mobile.android]
+requires = ["toga-android~=0.6.0"]
+base_theme = "Theme.Material3.DayNight"
+build_gradle_dependencies = ["com.google.android.material:material:1.13.0"]
+splash_background_color = "#24a46c"
+primary_color = "#1c8a5a"
+primary_color_dark = "#14613f"
+accent_color = "#2ec27e"
+# برنامه کاملاً آفلاین است: هیچ مجوز اینترنتی نمی‌خواهد
+permission."android.permission.INTERNET" = false
+permission."android.permission.ACCESS_NETWORK_STATE" = false
+# شناسهٔ برنامه همان شناسهٔ نسخهٔ رومیزی (Briefcase زیرخط در bundle نمی‌پذیرد)
+build_gradle_extra_content = """
+android {
+    defaultConfig {
+        applicationId "io.github.Arian_Rostaei.Pargar"
+    }
+}
+"""
