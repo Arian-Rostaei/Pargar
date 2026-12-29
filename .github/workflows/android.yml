@@ -48,7 +48,18 @@ jobs:
       - name: ساخت پروژهٔ Gradle و APK
         working-directory: android
         run: |
-          briefcase create android --no-input
+          SDK="$HOME/.cache/briefcase/tools/android_sdk"
+          # مجوزهای SDK را از پیش بپذیر (--no-input نمی‌تواند پرسش مجوز را جواب دهد)
+          mkdir -p "$SDK/licenses"
+          if [ -d /usr/local/lib/android/sdk/licenses ]; then cp -n /usr/local/lib/android/sdk/licenses/* "$SDK/licenses/" || true; fi
+          ls "$SDK/licenses"
+          if ! briefcase create android --no-input; then
+            SM=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
+            echo "retry after accepting licenses with $SM"
+            yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null || true
+            rm -rf build/pargar_mobile/android
+            briefcase create android --no-input
+          fi
           briefcase build android --no-input
           briefcase package android -p apk --no-input
           ls -la dist
