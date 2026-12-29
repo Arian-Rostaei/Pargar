@@ -497,7 +497,7 @@ def _fx_check(win, page, where, typed, lang):
     pump(0.4)
     if out.value.get_label() == before:
         errors.append(f"{where}: result did not follow the typed rate ({before})")
-    if fx.uses != "direct" or fx.warn.get_visible():
+    if fx.uses != "direct" or fx._warn_shown:
         errors.append(f"{where}: rate status not updated ({fx.uses})")
     check_texts(win, where, lang)
     return fx
@@ -511,7 +511,7 @@ def _run_v041(app):
     fx = sp.fx
     if fx is None or fx.base != "EUR" or fx.quote != "IRR":
         errors.append("fa-eurex-irr: wrong rate pair")
-    elif not fx.warn.get_visible() or fx.uses != "via_usd":
+    elif not fx._warn_shown or fx.uses != "via_usd":
         errors.append("fa-eurex-irr: placeholder/via-USD not shown")
     shot(win, "22a-fa-eurex-irr-placeholder")
     _fx_check(win, sp, "fa-eurex-irr-strategy", "۱۴۵۰۰۰۰", "fa")

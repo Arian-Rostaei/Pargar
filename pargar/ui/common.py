@@ -342,7 +342,7 @@ class RateRow(Adw.ActionRow):
         self.set_title(t("rate.today" if today else "rate.pair", base=ccy_name(self.base)))
         self.warn = Gtk.Image(icon_name="dialog-warning-symbolic", valign=Gtk.Align.CENTER)
         self.warn.add_css_class("warning")
-        self.add_prefix(self.warn)
+        self._warn_shown = False
         self.entry = Gtk.Entry(width_chars=11, max_width_chars=14, valign=Gtk.Align.CENTER,
                                input_purpose=Gtk.InputPurpose.NUMBER)
         self.entry.add_css_class("numeric")
@@ -394,7 +394,13 @@ class RateRow(Adw.ActionRow):
             # نرخ دلاری خود جفت: یا نمونهٔ برنامه است یا نرخی که کاربر نوشته
             sub = t("rate.placeholder") if info["placeholder"] else t("rate.direct")
         self.set_subtitle(sub)
-        self.warn.set_visible(info["placeholder"])
+        # نشانهٔ هشدار فقط وقتی هست که لازم است؛ نشانهٔ پنهان هم عنوان را جابه‌جا می‌کرد
+        if info["placeholder"] != self._warn_shown:
+            if info["placeholder"]:
+                self.add_prefix(self.warn)
+            else:
+                self.remove(self.warn)
+            self._warn_shown = info["placeholder"]
         self.uses = info["how"]
 
     def _on_changed(self, *_):
