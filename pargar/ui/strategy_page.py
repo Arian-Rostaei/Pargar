@@ -13,7 +13,7 @@ from ..core import strategy  # noqa: E402
 from ..core.strategy import Leg  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .chart import PayoffChart  # noqa: E402
-from .common import (CTX, ccy_name, choice_row, fdate, fmoney, fnum, fpct, fprice, fqty,  # noqa: E402
+from .common import (CTX, action_row, ccy_name, choice_row, fdate, fmoney, fnum, fpct, fprice, fqty,  # noqa: E402
                      money_units, num_row, num_text, out_row, read, switch_row, to_display)
 from .pages import DEFAULTS, EXCHANGE_KEYS, exchange_names  # noqa: E402
 
@@ -118,7 +118,7 @@ class StrategyPage(Gtk.Box):
         self.o_rr = out_row(t("summary.rr"))
         self.o_pop = out_row(t("summary.pop"))
         self.o_ev = out_row(t("summary.ev"))
-        self.o_move = out_row(t("summary.move"))
+        self.o_move = out_row(t("summary.move"), long=True)
         self.o_delta = out_row(t("summary.delta_" + self.key))
         self.o_theta = out_row(t("summary.theta", ccy=ccy_name(CTX.display)))
         self.o_vega = out_row(t("summary.vega", ccy=ccy_name(CTX.display)))
@@ -162,7 +162,7 @@ class StrategyPage(Gtk.Box):
         while (child := self.leg_list.get_first_child()) is not None:
             self.leg_list.remove(child)
         if not self.legs:
-            row = Adw.ActionRow(title=t("strategy.no_legs"), subtitle=t("strategy.no_legs_sub"))
+            row = action_row(t("strategy.no_legs"), t("strategy.no_legs_sub"))
             self.leg_list.append(row)
             return
         for i, leg in enumerate(self.legs):
@@ -171,7 +171,7 @@ class StrategyPage(Gtk.Box):
             else:
                 sub = t("leg.option_sub", strike=fprice(leg.strike), price=fprice(leg.price),
                         qty=fqty(leg.qty), size=fqty(leg.size))
-            row = Adw.ActionRow(title=leg_label(leg, self.key), subtitle=sub, activatable=True)
+            row = action_row(leg_label(leg, self.key), sub, activatable=True)
             row.connect("activated", lambda _r, i=i: self.edit_leg(i))
             rm = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, tooltip_text=t("common.delete"))
             rm.add_css_class("flat")

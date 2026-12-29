@@ -11,7 +11,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 
 from ..core.journal import Trade  # noqa: E402
 from ..i18n import t  # noqa: E402
-from .common import (CTX, ccy_name, choice_row, fdate, fmoney, fnum, fprice, fqty, num_row,  # noqa: E402
+from .common import (CTX, action_row, bidi, ccy_name, choice_row, fdate, fmoney, fnum, fprice, fqty, num_row,  # noqa: E402
                      out_row, parse_date, read, text_row, today_str)
 from .pages import EXCHANGE_KEYS, KIND_KEYS, exchange_names, kinds  # noqa: E402
 
@@ -80,7 +80,7 @@ class JournalPage(Gtk.Box):
         self._clear(self.pos_list)
         ps = self.j.positions(self.key)
         if not ps:
-            self.pos_list.append(Adw.ActionRow(title=t("journal.no_positions")))
+            self.pos_list.append(action_row(t("journal.no_positions")))
         for p in sorted(ps, key=lambda p: (abs(p.net_qty) < 1e-9, p.symbol)):
             if abs(p.net_qty) > 1e-9:
                 side = t("journal.pos_long") if p.net_qty > 0 else t("journal.pos_short")
@@ -88,7 +88,7 @@ class JournalPage(Gtk.Box):
                         avg=fprice(p.avg_price), realized=fmoney(p.realized, sign=True))
             else:
                 sub = t("journal.pos_closed", result=fmoney(p.realized, sign=True))
-            row = Adw.ActionRow(title=p.symbol, subtitle=sub)
+            row = action_row(bidi(p.symbol), sub)
             if p.expiry:
                 try:
                     row.add_suffix(Gtk.Label(label=t("journal.expiry", date=fdate(dt.date.fromisoformat(p.expiry)))))
@@ -99,16 +99,16 @@ class JournalPage(Gtk.Box):
         self._clear(self.tr_list)
         rows = self.j.trades(self.key)
         if not rows:
-            self.tr_list.append(Adw.ActionRow(title=t("journal.no_trades")))
+            self.tr_list.append(action_row(t("journal.no_trades")))
         for r in reversed(rows):
             side = t("side.buy") if r["side"] == "buy" else t("side.sell")
             act = {"expire": t("journal.tag_expire"), "exercise": t("journal.tag_exercise")}.get(r["action"], "")
             d = fdate(dt.date.fromisoformat(r["date"]))
-            note = f" · {r['note']}" if r["note"] else ""
-            row = Adw.ActionRow(
-                title=f"{side} {r['symbol']}{act}",
-                subtitle=t("journal.trade_sub", date=d, qty=fqty(r["qty"]), price=fprice(r["price"]),
-                           fee=fmoney(r["fee"])) + note)
+            note = t("sep") + bidi(r["note"]) if r["note"] else ""
+            row = action_row(
+                f"{side} {bidi(r['symbol'])}{act}",
+                t("journal.trade_sub", date=d, qty=fqty(r["qty"]), price=fprice(r["price"]),
+                  fee=fmoney(r["fee"])) + note)
             rm = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, tooltip_text=t("common.delete"))
             rm.add_css_class("flat")
             rm.connect("clicked", lambda _b, tid=r["id"]: self.confirm_delete(tid))

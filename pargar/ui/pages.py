@@ -84,7 +84,7 @@ class CalcPage(Adw.PreferencesPage):
         self.o_intr = out_row(t("calc.intrinsic"))
         self.o_time = out_row(t("calc.time_value"))
         self.o_iv = out_row(t("calc.iv"))
-        self.o_bubble = out_row(t("calc.bubble"))
+        self.o_bubble = out_row(t("calc.bubble"), long=True)
         _add(o, (self.o_price, self.o_intr, self.o_time, self.o_iv, self.o_bubble))
         self.add(o)
 

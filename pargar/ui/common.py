@@ -194,8 +194,30 @@ def num_text(x: float) -> str:
     return digits(s)
 
 
+def bidi(text: str) -> str:
+    """متن کاربر (مثل نماد) را با نشانهٔ جهت زبان رابط محصور می‌کند تا با متن کنارش قاطی نشود."""
+    m = "\u200f" if is_fa() else "\u200e"
+    return f"{m}{text}{m}"
+
+
+def plain(row):
+    """عنوان ردیف‌ها نشانه‌گذاری (markup) نیست؛ مثلاً «P&L» درست نمایش داده شود."""
+    row.set_use_markup(False)
+    return row
+
+
+def action_row(title: str, subtitle: str = "", **kw) -> Adw.ActionRow:
+    row = Adw.ActionRow(**kw)
+    row.set_use_markup(False)
+    row.set_title(title)
+    if subtitle:
+        row.set_subtitle(subtitle)
+    return row
+
+
 def num_row(title: str, default: str = "", on_change=None) -> Adw.EntryRow:
-    row = Adw.EntryRow(title=title)
+    row = plain(Adw.EntryRow())
+    row.set_title(title)
     row.set_text(digits(default))
     row.set_input_purpose(Gtk.InputPurpose.NUMBER)
     if on_change:
@@ -204,7 +226,8 @@ def num_row(title: str, default: str = "", on_change=None) -> Adw.EntryRow:
 
 
 def text_row(title: str, default: str = "", on_change=None) -> Adw.EntryRow:
-    row = Adw.EntryRow(title=title)
+    row = plain(Adw.EntryRow())
+    row.set_title(title)
     row.set_text(default)
     if on_change:
         row.connect("changed", lambda *_: on_change())
@@ -212,7 +235,8 @@ def text_row(title: str, default: str = "", on_change=None) -> Adw.EntryRow:
 
 
 def choice_row(title: str, options: list[str], on_change=None, selected: int = 0) -> Adw.ComboRow:
-    row = Adw.ComboRow(title=title)
+    row = plain(Adw.ComboRow())
+    row.set_title(title)
     row.set_model(Gtk.StringList.new(options))
     row.set_selected(selected)
     if on_change:
@@ -221,7 +245,7 @@ def choice_row(title: str, options: list[str], on_change=None, selected: int = 0
 
 
 def switch_row(title: str, subtitle: str = "", on_change=None) -> Adw.ActionRow:
-    row = Adw.ActionRow(title=title, subtitle=subtitle)
+    row = action_row(title, subtitle)
     sw = Gtk.Switch(valign=Gtk.Align.CENTER)
     row.add_suffix(sw)
     row.set_activatable_widget(sw)
@@ -231,11 +255,15 @@ def switch_row(title: str, subtitle: str = "", on_change=None) -> Adw.ActionRow:
     return row
 
 
-def out_row(title: str) -> Adw.ActionRow:
-    """ردیف خروجی: عنوان در یک سمت و مقدار در سمت دیگر."""
-    row = Adw.ActionRow(title=title)
-    row.set_title_lines(2)
-    lbl = Gtk.Label(label="—", selectable=True, xalign=0, wrap=True, max_width_chars=36)
+def out_row(title: str, long: bool = False) -> Adw.ActionRow:
+    """ردیف خروجی: عنوان در یک سمت و مقدار در سمت دیگر.
+    long=True برای مقدارهای بلند که در پنجرهٔ باریک باید بشکنند."""
+    row = action_row(title)
+    lbl = Gtk.Label(label="—", selectable=True, xalign=0)
+    if long:
+        lbl.set_wrap(True)
+        lbl.set_width_chars(16)
+        lbl.set_max_width_chars(40)
     lbl.add_css_class("numeric")
     row.add_suffix(lbl)
     row.value = lbl

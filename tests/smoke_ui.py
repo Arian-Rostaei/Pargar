@@ -27,10 +27,17 @@ from pargar.ui import fonts  # noqa: E402
 
 fonts.register_before_gtk()
 
+try:
+    sys.stdout.reconfigure(errors="backslashreplace")
+    sys.stderr.reconfigure(errors="backslashreplace")
+except Exception:  # noqa: BLE001
+    pass
+
 OUT = sys.argv[1] if len(sys.argv) > 1 else "screenshots"
 os.makedirs(OUT, exist_ok=True)
 errors = []
 PERSIAN = re.compile("[\u0621-\u064a\u067e\u0686\u0698\u06a9\u06af\u06cc\u06c0]")
+ALLOWED = {"فارسی (Persian)"}   # نام زبان فارسی در منوی زبان
 RAW_KEY = re.compile(r"^[a-z_]+\.[a-z_.]+$")
 
 
@@ -87,7 +94,7 @@ def check_texts(win, where, lang):
     for tx in texts:
         if RAW_KEY.match(tx.strip()):
             errors.append(f"{where}: raw i18n key {tx!r}")
-        if lang == "en" and PERSIAN.search(tx):
+        if lang == "en" and PERSIAN.search(tx) and tx not in ALLOWED:
             errors.append(f"{where}: untranslated text {tx!r}")
 
 
@@ -210,6 +217,7 @@ def _run(app):
     if not mp.o_sp_req.get_visible():
         errors.append("US spread margin not shown")
     check_texts(win, "en-us-margin", "en")
+    scroll_to(mp, 1.0)
     shot(win, "8-en-us-margin")
     stack.set_visible_child_name("journal")
     check_texts(win, "en-us-journal", "en")
@@ -235,9 +243,11 @@ def _run(app):
     calc.market.set_text("4300")
     pump(0.3)
     check_texts(win, "en-crypto-calc", "en")
+    scroll_to(calc, 0.45)
     shot(win, "9-en-crypto-calc")
     stack.set_visible_child_name("margin")
     check_texts(win, "en-crypto-margin", "en")
+    scroll_to(stack.get_child_by_name("margin"), 1.0)
     shot(win, "9b-en-crypto-margin")
     stack.set_visible_child_name("journal")
     jp = stack.get_child_by_name("journal")
@@ -293,6 +303,6 @@ def excepthook(t, v, tb):
 sys.excepthook = excepthook
 app.run([])
 if errors:
-    print("ERRORS:", errors)
+    print("ERRORS:", ascii(errors))
     sys.exit(1)
 print("UI smoke OK")
