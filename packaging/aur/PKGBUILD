@@ -8,7 +8,7 @@ url="https://github.com/Arian-Rostaei/Pargar"
 license=('GPL-3.0-or-later')
 depends=('python' 'python-gobject' 'gtk4' 'libadwaita')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('2092c4d12f18a4030c2bebc05bd42b279771502991027f2857f81c054d11cc6f')
+sha256sums=('c03da643610e57f981609b2fc0d9ba7c6a9a5241867a6810021077cd9a8b99ac')
 
 package() {
   cd "Pargar-$pkgver"
