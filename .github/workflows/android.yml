@@ -148,5 +148,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
           else
-            gh release create "$TAG" "$APK" --title "Pargar for Android $VER" --notes-file android/RELEASE_NOTES.md
+            gh release create "$TAG" "$APK" --title "Pargar for Android $VER" --notes-file android/RELEASE_NOTES.md --latest=false
           fi
