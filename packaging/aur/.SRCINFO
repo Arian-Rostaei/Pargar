@@ -10,6 +10,6 @@ pkgbase = pargar
 	depends = gtk4
 	depends = libadwaita
 	source = pargar-0.3.0.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v0.3.0.tar.gz
-	sha256sums = f0ed358554b7460a666922efd6ef79a906f69775c226a3f62b96b947e5c167fc
+	sha256sums = 2092c4d12f18a4030c2bebc05bd42b279771502991027f2857f81c054d11cc6f
 
 pkgname = pargar
