@@ -94,7 +94,7 @@ class PayoffChart(Gtk.Widget):
             if b > a:
                 r = Graphene.Rect().init(X(a), PAD_T, X(b) - X(a), ph)
                 snap.append_color(_rgba(BLUE.red, BLUE.green, BLUE.blue, 0.07), r)
-                self._text(snap, t("chart.band"), (X(a) + X(b)) / 2, PAD_T + 8, BLUE, "center")
+                self._text(snap, t("chart.band"), X(a) + 4, PAD_T + 8, BLUE, "left")
         # ناحیهٔ سود و زیان
         for (sa, va), (sb, vb) in zip(self.expiry, self.expiry[1:]):
             col = GREEN if (va + vb) / 2 >= 0 else RED
@@ -108,7 +108,8 @@ class PayoffChart(Gtk.Widget):
             self._text(snap, short_money(v), PAD_L - 6, Y(v), fg, "right")
         for i in range(5):
             v = x0 + (x1 - x0) * i / 4
-            self._text(snap, fprice(v), X(v), h - PAD_B / 2, fg, "center")
+            # برچسب آخر به لبهٔ راست می‌چسبد تا بریده نشود
+            self._text(snap, fprice(v), X(v), h - PAD_B / 2, fg, "right" if i == 4 else "center")
         self._line(snap, [(PAD_L, Y(0)), (w - PAD_R, Y(0))], _rgba(fg.red, fg.green, fg.blue, 0.6), 1.2)
         if self.spot and x0 <= self.spot <= x1:
             self._line(snap, [(X(self.spot), PAD_T), (X(self.spot), PAD_T + ph)], BLUE, 1.2, [4, 4])

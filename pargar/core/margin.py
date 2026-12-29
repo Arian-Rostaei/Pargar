@@ -118,3 +118,25 @@ def margin_crypto(kind: str, spot: float, strike: float, premium: float, qty: fl
     ratio = max(base - otm / spot, minimum)
     per = (ratio * spot + premium) * size
     return CryptoMarginResult(otm, ratio, per, per * qty)
+
+
+# --- فروش پوشش‌دار: کاورد کال و پوت با پشتوانهٔ نقدی (cash-secured put)
+@dataclass
+class CoveredResult:
+    kind: str
+    requirement: float   # وجه تضمین یا نقدینگی لازم افزون بر دارایی موجود
+    collateral: float    # ارزش سهم نگه‌داشته (کال) یا کل نقدینگی کنار گذاشته (پوت)
+    premium: float       # پرمیوم دریافتی
+
+
+def covered(kind: str, spot: float, strike: float, premium: float, mult: float = 100,
+            qty: float = 1) -> CoveredResult:
+    """Covered call: shares held fully cover the obligation, no extra margin.
+    Cash-secured put: strike × multiplier set aside; the premium received reduces the cash needed."""
+    if spot <= 0 or strike <= 0 or mult <= 0 or qty <= 0:
+        raise ValueError("inputs must be positive")
+    prem = premium * mult * qty
+    if kind == "call":
+        return CoveredResult(kind, 0.0, spot * mult * qty, prem)
+    full = strike * mult * qty
+    return CoveredResult(kind, max(full - prem, 0.0), full, prem)

@@ -5,21 +5,22 @@
   <project_license>GPL-3.0-or-later</project_license>
   <name>Pargar</name>
   <name xml:lang="fa">پرگار</name>
-  <summary>Options calculator and trade journal for Tehran, US and crypto options</summary>
-  <summary xml:lang="fa">محاسبه و حساب‌وکتاب اختیار معامله در بورس تهران، آمریکا و رمزارز</summary>
+  <summary>Offline options calculator and trade journal for ten markets</summary>
+  <summary xml:lang="fa">محاسبه و حساب‌وکتاب آفلاین اختیار معامله در ده بازار</summary>
   <developer id="io.github.arian_rostaei">
     <name>Arian Rostaei</name>
     <name xml:lang="fa">آرین روستائی</name>
   </developer>
   <description>
-    <p>Pargar is an offline toolkit for options traders on the Tehran Stock Exchange and Iran Fara Bourse, US equity options and crypto options. The interface is in Persian or English, and amounts can be shown in rials or US dollars at a rate you set. You type every price yourself; nothing is fetched from the internet.</p>
-    <p xml:lang="fa">پرگار ابزاری آفلاین برای معامله‌گران اختیار معامله در بورس تهران و فرابورس، آپشن سهام آمریکا و آپشن رمزارز است، با رابط فارسی و انگلیسی.</p>
+    <p>Pargar is an offline toolkit for options traders: Tehran (TSE/IFB), US equity options, Eurex, London (ICE), ASX, Osaka/JPX, HKEX, NSE India, Montréal Exchange and crypto options, with stock and index products. The interface is in Persian or English, and amounts can be shown in 13 currencies at rates you set. You type every price yourself; nothing is fetched from the internet.</p>
+    <p xml:lang="fa">پرگار ابزاری آفلاین برای معامله‌گران اختیار معامله در بورس تهران، آمریکا، اروپا، آسیا و رمزارز است، با رابط فارسی و انگلیسی.</p>
     <ul>
-      <li>Black-Scholes price for Tehran and crypto, American binomial pricing with dividend yield for US options, Greeks and implied volatility</li>
-      <li>Multi-leg strategy builder with a profit and loss chart</li>
-      <li>Seller margin: Tehran exchange formula, Cboe/Reg T style for US options, Deribit-style approximation for crypto</li>
-      <li>Trading and exercise fees, delivery tax and breakeven</li>
-      <li>Trade journal with open positions and realized profit after fees</li>
+      <li>Black-Scholes-Merton for European options, American binomial pricing with dividend yield, Greeks and implied volatility</li>
+      <li>Multi-leg strategy builder with calendar and diagonal spreads, what-if sliders and position Greeks</li>
+      <li>Seller margin: Tehran exchange formula, Cboe/Reg T style with covered calls and cash-secured puts, approximations elsewhere</li>
+      <li>Editable fees and taxes per market, including STT, stamp duty and exchange levies</li>
+      <li>Trade journal with CSV import and export, saved strategies and an IV log</li>
+      <li>Tools: IV rank and percentile, historical volatility, position sizing, probability of touch, put-call parity, early exercise and roll calculator</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.Arian_Rostaei.Pargar.desktop</launchable>
@@ -40,6 +41,11 @@
     <category>Finance</category>
   </categories>
   <releases>
+    <release version="0.4.0" date="2026-12-29">
+      <description>
+        <p>Seven new markets (Eurex, ICE London, ASX, Osaka/JPX, HKEX, NSE India, Montréal) with stock and index options, 13 display currencies converted through the US dollar, per-leg expiry and volatility for calendar and diagonal spreads, what-if sliders, position Greeks, saved strategies, journal CSV import, a Tools page and a dark mode switch.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-29">
       <description>
         <p>English interface alongside Persian, US equity options (American exercise, binomial pricing, US fees and margin) and crypto options (cash settled, Deribit-style fees and margin), display in rials or US dollars at a manual rate, and a market column in the trade journal.</p>

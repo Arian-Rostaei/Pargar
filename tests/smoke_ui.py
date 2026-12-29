@@ -21,6 +21,8 @@ from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
 
 import datetime as dt  # noqa: E402
 
+from pargar.core import markets as MK  # noqa: E402
+from pargar.core import strategy as ST  # noqa: E402
 from pargar.core.journal import Trade  # noqa: E402
 from pargar.main import PargarApp  # noqa: E402
 from pargar.ui import fonts  # noqa: E402
@@ -92,6 +94,8 @@ def check_texts(win, where, lang):
     """متن ترجمه‌نشده یا کلید خام نباید دیده شود."""
     texts = _texts(win, [win.get_title() or ""])
     for tx in texts:
+        # دادهٔ کاربر (مثل نماد) با نشانهٔ جهت محصور است و ترجمه نمی‌شود
+        tx = re.sub("[\u200e\u200f][^\u200e\u200f]*[\u200e\u200f]", "", tx)
         if RAW_KEY.match(tx.strip()):
             errors.append(f"{where}: raw i18n key {tx!r}")
         if lang == "en" and PERSIAN.search(tx) and tx not in ALLOWED:
@@ -128,6 +132,10 @@ def apply(app, **kw):
     if Gtk.Widget.get_default_direction() != expect:
         errors.append(f"wrong text direction for {kw}")
     return win
+
+
+def preset_index(name):
+    return list(ST.PRESETS).index(name) + 1
 
 
 def strategy_preset(win, idx=5, n_legs=2, size=None):
@@ -272,6 +280,197 @@ def _run(app):
     win.stack.set_visible_child_name("journal")
     pump(0.3)
     shot(win, "12-en-tse-usd-journal")
+    _run_v04(app)
+
+
+def visit_all(win, where, lang):
+    for name in ("calc", "strategy", "journal", "margin", "fees", "tools"):
+        win.stack.set_visible_child_name(name)
+        pump(0.15)
+    check_texts(win, where, lang)
+
+
+def _run_v04(app):
+    state = app.state_obj
+    j = state.journal
+    # --- همهٔ بازارها و محصول‌ها: هر صفحه ساخته شود و متن ترجمه‌نشده نداشته باشد
+    win = apply(app, lang="en", display_ccy="EUR")
+    app.state_obj.display_ccy_set = None
+    for key in MK.KEYS:
+        for prod in MK.PRODUCTS[key]:
+            win = apply(app, market=key, product=prod)
+            if win.app_state.product != prod:
+                errors.append(f"product not applied {key}/{prod}")
+            spec = MK.product(key, prod)
+            sp = strategy_preset(win, idx=preset_index("bull_call_spread"), size=spec.size)
+            visit_all(win, f"en-{key}-{prod}", "en")
+            ms = win.stack.get_child_by_name("margin")
+            if ms.us_like and not ms.index:
+                ms.coverage.set_selected(1)
+                pump(0.1)
+                if not ms.o_cov_req.get_visible():
+                    errors.append(f"covered margin not shown {key}")
+    win.set_default_size(1000, 900)
+
+    # --- انگلیسی، یورکس، شاخص یورو استاکس
+    win = apply(app, market="eurex", product="oesx")
+    sp = strategy_preset(win, idx=preset_index("iron_condor"), n_legs=4, size=10)
+    check_texts(win, "en-eurex-oesx", "en")
+    shot(win, "13-en-eurex-oesx-strategy")
+    scroll_to_widget(sp, sp.m_grid.get_ancestor(Adw.PreferencesGroup))
+    shot(win, "13b-en-eurex-oesx-matrix")
+    win.stack.set_visible_child_name("fees")
+    fp = win.stack.get_child_by_name("fees")
+    fp.fees_exp.set_expanded(True)
+    pump(0.3)
+    scroll_to_widget(fp, fp.fees_exp)
+    shot(win, "13c-en-eurex-fees")
+    win.stack.set_visible_child_name("margin")
+    shot(win, "13d-en-eurex-margin")
+
+    # --- ذخیره و باز کردن استراتژی، ارسال به دفتر
+    win.stack.set_visible_child_name("strategy")
+    sp = win.stack.get_child_by_name("strategy")
+    j.save_strategy("Iron condor Dec", "eurex", "oesx", sp._snapshot())
+    sp.set_legs([])
+    sp.open_dialog()
+    pump(0.4)
+    check_texts(win, "en-strategy-open-dialog", "en")
+    shot(win, "13e-en-saved-strategies")
+    sp._dialog.close()
+    pump(0.2)
+    rows = j.strategies("eurex", "oesx")
+    sp.apply_snapshot(j.load_strategy(rows[0]["id"]))
+    pump(0.3)
+    if len(sp.legs) != 4:
+        errors.append("saved strategy not restored")
+    n = sp.send_to_journal("OESX")
+    if n != 4 or len(j.trades("eurex")) < 4:
+        errors.append("send to journal failed")
+    win.stack.set_visible_child_name("journal")
+    pump(0.3)
+    check_texts(win, "en-eurex-journal", "en")
+    shot(win, "13f-en-eurex-journal")
+
+    # --- ورود CSV
+    jp = win.stack.get_child_by_name("journal")
+    import tempfile as _tf
+    csv_path = os.path.join(_tf.mkdtemp(), "t.csv")
+    j.export_csv(csv_path)
+    before = len(j.trades())
+    jp.import_path(csv_path)
+    pump(0.3)
+    if len(j.trades()) != 2 * before:
+        errors.append("csv import failed")
+
+    # --- انگلیسی، توکیو، ماشین‌حساب نیکی ۲۲۵
+    win = apply(app, market="jpx", product="n225")
+    calc = win.stack.get_child_by_name("calc")
+    win.stack.set_visible_child_name("calc")
+    calc.market.set_text("1150")
+    pump(0.3)
+    check_texts(win, "en-jpx-calc", "en")
+    shot(win, "15-en-jpx-calc")
+    scroll_to(calc, 1.0)
+    shot(win, "15b-en-jpx-calc-greeks")
+
+    # --- انگلیسی، اسپرد تقویمی (آمریکا)
+    win = apply(app, market="us")
+    sp = strategy_preset(win, idx=preset_index("call_calendar"), size=100)
+    if not ST.multi_expiry(sp.legs, 30):
+        errors.append("calendar legs share an expiry")
+    check_texts(win, "en-calendar", "en")
+    shot(win, "16-en-calendar")
+    scroll_to_widget(sp, sp.chart_group)
+    shot(win, "16b-en-calendar-chart")
+    sp.edit_leg(1)
+    pump(0.4)
+    check_texts(win, "en-calendar-leg-dialog", "en")
+    shot(win, "16c-en-calendar-leg")
+
+    # --- لندن (پنس)
+    win = apply(app, market="lse", product="stock")
+    sp = strategy_preset(win, idx=preset_index("covered_call"), size=1000)
+    check_texts(win, "en-lse", "en")
+    shot(win, "21-en-lse-strategy")
+
+    # --- ابزارها (انگلیسی)
+    win = apply(app, market="us")
+    sp = strategy_preset(win, idx=preset_index("iron_condor"), n_legs=4, size=100)
+    win.stack.set_visible_child_name("tools")
+    tp = win.stack.get_child_by_name("tools")
+    import datetime as _dt
+    for i, v in enumerate([22, 25, 31, 28, 35, 40, 19, 27]):
+        j.log_iv("AAPL", _dt.date.today() - _dt.timedelta(days=i + 1), v)
+    tp.ivr_sym.set_text("AAPL")
+    pump(0.3)
+    if tp.o_ivr_pctl.value.get_label() == "—":
+        errors.append("iv percentile missing")
+    check_texts(win, "en-tools-ivr", "en")
+    shot(win, "19-en-tools-ivr")
+    tp.select("hv")
+    tp.hv_text.get_buffer().set_text("101.2, 102.5 100.9\n103.4; 104.1 102.8 105.0 104.4 106.2 105.1")
+    pump(0.3)
+    tp.use_hv()
+    pump(0.2)
+    if win.stack.get_child_by_name("calc").vol.get_text() == "25":
+        errors.append("HV not copied to volatility")
+    check_texts(win, "en-tools-hv", "en")
+    shot(win, "19b-en-tools-hv")
+    for k in ("size", "prob", "parity", "early", "roll"):
+        tp.select(k)
+        pump(0.25)
+        check_texts(win, "en-tools-" + k, "en")
+    tp.select("size")
+    pump(0.2)
+    if tp.o_sz_sets.value.get_label() == "—":
+        errors.append("position sizing not computed")
+    shot(win, "19c-en-tools-size")
+    tp.select("roll")
+    pump(0.2)
+    shot(win, "19d-en-tools-roll")
+
+    # --- فارسی، هند (نیفتی)
+    win = apply(app, lang="fa", market="nse", product="nifty")
+    sp = strategy_preset(win, idx=preset_index("short_strangle"), size=65)
+    check_texts(win, "fa-nse", "fa")
+    shot(win, "14-fa-nse-strategy")
+    win.stack.set_visible_child_name("fees")
+    shot(win, "14b-fa-nse-fees")
+
+    # --- فارسی، «اگر چه می‌شد»
+    win.stack.set_visible_child_name("strategy")
+    sp = win.stack.get_child_by_name("strategy")
+    sp.w_days.set_value(10)
+    sp.w_iv.set_value(5)
+    sp.w_spot.set_value(-3)
+    pump(0.5)
+    if sp.o_whatif.value.get_label() == "—":
+        errors.append("what-if not computed")
+    scroll_to_widget(sp, sp.chart_group)
+    shot(win, "17-fa-whatif")
+    scroll_to_widget(sp, sp.g_grid.get_ancestor(Adw.PreferencesGroup))
+    shot(win, "17b-fa-greeks")
+    win.stack.set_visible_child_name("tools")
+    tp = win.stack.get_child_by_name("tools")
+    tp.select("parity")
+    pump(0.3)
+    shot(win, "20-fa-tools-parity")
+
+    # --- حالت تیره
+    win = apply(app, theme="dark", lang="en", market="eurex", product="odax")
+    if not Adw.StyleManager.get_default().get_dark():
+        errors.append("dark mode not applied")
+    sp = strategy_preset(win, idx=preset_index("long_straddle"), size=5)
+    shot(win, "18-en-dark-strategy")
+    scroll_to_widget(sp, sp.m_grid.get_ancestor(Adw.PreferencesGroup))
+    shot(win, "18b-en-dark-matrix")
+    win = apply(app, lang="fa", market="tse")
+    sp = strategy_preset(win, size=1000)
+    shot(win, "18c-fa-dark-strategy")
+    win = apply(app, theme="light")
+    if Adw.StyleManager.get_default().get_dark():
+        errors.append("light mode not applied")
 
 
 def run(app):

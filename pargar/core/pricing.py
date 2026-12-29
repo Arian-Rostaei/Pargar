@@ -41,27 +41,29 @@ def intrinsic(kind: str, s: float, k: float) -> float:
     return max(s - k, 0.0) if kind == "call" else max(k - s, 0.0)
 
 
-def bs_price(kind: str, s: float, k: float, days: float, r: float, vol: float) -> float:
-    """kind: 'call' یا 'put'. r و vol به صورت کسر سالانه (۰٫۳ یعنی ۳۰٪)."""
+def bs_price(kind: str, s: float, k: float, days: float, r: float, vol: float, q: float = 0.0) -> float:
+    """kind: 'call' یا 'put'. r، vol و بازده سود نقدی q به صورت کسر سالانه (۰٫۳ یعنی ۳۰٪).
+    با q≠0 همان بلک‌شولز-مرتون است (برای شاخص‌ها و سهام سودده)."""
     _check(s, k)
     t = days / DAYS_IN_YEAR
     if t <= 0 or vol <= 0:
-        # در سررسید یا بی‌نوسان: ارزش ذاتیِ تنزیل‌شده‌ی قیمت اعمال
-        disc = math.exp(-r * max(t, 0.0))
-        fwd = s - k * disc if kind == "call" else k * disc - s
-        return max(fwd, 0.0)
+        # در سررسید یا بی‌نوسان: ارزش ذاتیِ تنزیل‌شده
+        tt = max(t, 0.0)
+        fwd = s * math.exp(-q * tt) - k * math.exp(-r * tt)
+        return max(fwd if kind == "call" else -fwd, 0.0)
     sq = vol * math.sqrt(t)
-    d1 = (math.log(s / k) + (r + 0.5 * vol * vol) * t) / sq
+    d1 = (math.log(s / k) + (r - q + 0.5 * vol * vol) * t) / sq
     d2 = d1 - sq
     disc = math.exp(-r * t)
+    dq = math.exp(-q * t)
     if kind == "call":
-        return s * norm_cdf(d1) - k * disc * norm_cdf(d2)
-    return k * disc * norm_cdf(-d2) - s * norm_cdf(-d1)
+        return s * dq * norm_cdf(d1) - k * disc * norm_cdf(d2)
+    return k * disc * norm_cdf(-d2) - s * dq * norm_cdf(-d1)
 
 
-def greeks(kind: str, s: float, k: float, days: float, r: float, vol: float) -> Greeks:
+def greeks(kind: str, s: float, k: float, days: float, r: float, vol: float, q: float = 0.0) -> Greeks:
     _check(s, k)
-    price = bs_price(kind, s, k, days, r, vol)
+    price = bs_price(kind, s, k, days, r, vol, q)
     intr = intrinsic(kind, s, k)
     t = days / DAYS_IN_YEAR
     if t <= 0 or vol <= 0:
@@ -69,37 +71,39 @@ def greeks(kind: str, s: float, k: float, days: float, r: float, vol: float) -> 
         delta = (1.0 if itm else 0.0) if kind == "call" else (-1.0 if itm else 0.0)
         return Greeks(price, delta, 0.0, 0.0, 0.0, 0.0, intr, price - intr)
     sq = vol * math.sqrt(t)
-    d1 = (math.log(s / k) + (r + 0.5 * vol * vol) * t) / sq
+    d1 = (math.log(s / k) + (r - q + 0.5 * vol * vol) * t) / sq
     d2 = d1 - sq
     disc = math.exp(-r * t)
-    gamma = norm_pdf(d1) / (s * sq)
-    vega = s * norm_pdf(d1) * math.sqrt(t)
-    common = -s * norm_pdf(d1) * vol / (2 * math.sqrt(t))
+    dq = math.exp(-q * t)
+    gamma = dq * norm_pdf(d1) / (s * sq)
+    vega = s * dq * norm_pdf(d1) * math.sqrt(t)
+    common = -s * dq * norm_pdf(d1) * vol / (2 * math.sqrt(t))
     if kind == "call":
-        delta = norm_cdf(d1)
-        theta = common - r * k * disc * norm_cdf(d2)
+        delta = dq * norm_cdf(d1)
+        theta = common - r * k * disc * norm_cdf(d2) + q * s * dq * norm_cdf(d1)
         rho = k * t * disc * norm_cdf(d2)
     else:
-        delta = norm_cdf(d1) - 1.0
-        theta = common + r * k * disc * norm_cdf(-d2)
+        delta = dq * (norm_cdf(d1) - 1.0)
+        theta = common + r * k * disc * norm_cdf(-d2) - q * s * dq * norm_cdf(-d1)
         rho = -k * t * disc * norm_cdf(-d2)
     return Greeks(price, delta, gamma, theta / DAYS_IN_YEAR, vega / 100.0,
                   rho / 100.0, intr, price - intr)
 
 
-def implied_vol(kind: str, market: float, s: float, k: float, days: float, r: float) -> float | None:
+def implied_vol(kind: str, market: float, s: float, k: float, days: float, r: float,
+                q: float = 0.0) -> float | None:
     """نوسان ضمنی از قیمت بازار. اگر قیمت کمتر از کف نظری باشد None برمی‌گرداند."""
     _check(s, k)
     if days <= 0 or market <= 0:
         return None
     lo, hi = 1e-4, 5.0
-    if market < bs_price(kind, s, k, days, r, lo) - 1e-9:
+    if market < bs_price(kind, s, k, days, r, lo, q) - 1e-9:
         return None
-    if market > bs_price(kind, s, k, days, r, hi):
+    if market > bs_price(kind, s, k, days, r, hi, q):
         return None
     vol = 0.5
     for _ in range(50):  # نیوتن با برگشت به دوبخشی
-        p = bs_price(kind, s, k, days, r, vol)
+        p = bs_price(kind, s, k, days, r, vol, q)
         diff = p - market
         if abs(diff) < 1e-6:
             return vol
@@ -107,7 +111,7 @@ def implied_vol(kind: str, market: float, s: float, k: float, days: float, r: fl
             hi = vol
         else:
             lo = vol
-        vega = greeks(kind, s, k, days, r, vol).vega_pct * 100
+        vega = greeks(kind, s, k, days, r, vol, q).vega_pct * 100
         nxt = vol - diff / vega if vega > 1e-10 else (lo + hi) / 2
         vol = nxt if lo < nxt < hi else (lo + hi) / 2
     return vol

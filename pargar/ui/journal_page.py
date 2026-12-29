@@ -12,7 +12,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 from ..core.journal import Trade  # noqa: E402
 from ..i18n import t  # noqa: E402
 from .common import (CTX, action_row, bidi, ccy_name, choice_row, fdate, fmoney, fnum, fprice, fqty, num_row,  # noqa: E402
-                     out_row, parse_date, read, text_row, today_str)
+                     num_text, out_row, parse_date, read, text_row, today_str, variant)
 from .pages import EXCHANGE_KEYS, KIND_KEYS, exchange_names, kinds  # noqa: E402
 
 ACTION_KEYS = ["trade", "expire", "exercise"]
@@ -37,6 +37,10 @@ class JournalPage(Gtk.Box):
         exp = Gtk.Button(icon_name="document-save-symbolic", tooltip_text=t("journal.export"))
         exp.add_css_class("flat")
         exp.connect("clicked", lambda *_: self.export())
+        imp = Gtk.Button(icon_name="document-open-symbolic", tooltip_text=t("journal.import"))
+        imp.add_css_class("flat")
+        imp.connect("clicked", lambda *_: self.import_csv())
+        bar.append(imp)
         bar.append(exp)
         bar.append(add)
         tg.set_header_suffix(bar)
@@ -135,14 +139,15 @@ class JournalPage(Gtk.Box):
         dlg = Adw.AlertDialog(heading=t("journal.add"), body=t("journal.add_body"))
         grp = Adw.PreferencesGroup()
         date = text_row(t("journal.date"), today_str())
-        symbol = text_row(t("journal.symbol_" + key))
+        v = variant()
+        symbol = text_row(t("journal.symbol_" + v))
         kind = choice_row(t("field.kind"), kinds())
         side = choice_row(t("journal.side"), [t("side.buy"), t("side.sell")])
         action = choice_row(t("journal.action"), [t("journal.act_trade"), t("journal.act_expire"),
                                                   t("journal.act_exercise")])
         qty = num_row(t("field.qty"), "1")
         price = num_row(t("journal.price", ccy=ccy_name(CTX.native)), "")
-        size = num_row(t("field.size_" + key), str(mk.default_size))
+        size = num_row(t("field.size_" + v), num_text(mk.default_size))
         strike = num_row(t("field.strike"), "")
         spot = num_row(t("journal.spot"), "")
         expiry = text_row(t("journal.expiry_opt"))
@@ -179,13 +184,14 @@ class JournalPage(Gtk.Box):
                     side="buy" if side.get_selected() == 0 else "sell",
                     qty=q if frac else int(q),
                     price=0.0 if act == "expire" else read(price, minimum=0),
-                    size=1.0 if frac else int(read(size, minimum=1)),
+                    size=1.0 if frac else read(size, minimum=1e-9),
                     strike=read(strike, default=0.0, minimum=0),
                     expiry=parse_date(expiry.get_text()) if expiry.get_text().strip() else None,
                     market=key,
                     exchange=EXCHANGE_KEYS[market.get_selected()] if key == "tse" else "tse",
                     spot=read(spot, default=0.0, minimum=0) if frac else 0.0,
                     action=act,
+                    product=self.app_state.product,
                     note=note.get_text().strip(),
                     fee=read(fee, minimum=0) if fee.get_text().strip() else None,
                 )
@@ -198,6 +204,32 @@ class JournalPage(Gtk.Box):
 
         dlg.connect("response", done)
         dlg.present(self.window)
+
+    def import_csv(self):
+        fd = Gtk.FileDialog(title=t("journal.import_title"))
+
+        def done(d, res):
+            try:
+                f = d.open_finish(res)
+            except Exception:
+                return
+            if f is None:
+                return
+            self.import_path(f.get_path())
+
+        fd.open(self.window, None, done)
+
+    def import_path(self, path: str):
+        try:
+            n, bad = self.j.import_csv(path)
+        except (ValueError, OSError, UnicodeDecodeError):
+            self.window.toast(t("journal.import_err"))
+            return
+        self.reload()
+        if bad:
+            self.window.toast(t("journal.imported_bad", n=fnum(n), rows=t("list_sep").join(fnum(b) for b in bad[:8])))
+        else:
+            self.window.toast(t("journal.imported", n=fnum(n)))
 
     def export(self):
         fd = Gtk.FileDialog(title=t("journal.export_title"), initial_name="pargar-trades.csv")

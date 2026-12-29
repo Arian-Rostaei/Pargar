@@ -1,4 +1,4 @@
-"""صفحه‌های ماشین‌حساب، وجه تضمین و کارمزد، با قواعد بازار انتخاب‌شده."""
+"""صفحه‌های ماشین‌حساب، وجه تضمین و کارمزد، با قواعد بازار و محصول انتخاب‌شده."""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,11 +9,12 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw  # noqa: E402
 
-from ..core import fees, margin, strategy  # noqa: E402
+from ..core import currency, fees, margin, strategy  # noqa: E402
 from ..core import markets as MK  # noqa: E402
+from ..core.pricing import intrinsic  # noqa: E402
 from ..i18n import t  # noqa: E402
-from .common import (CTX, ccy_name, choice_row, fmoney, fnum, fpct, fprice, num_row,  # noqa: E402
-                     num_text, out_row, parse_date, read, switch_row, text_row, to_display)
+from .common import (CTX, ccy_name, choice_row, fmoney, fnum, fpct, num_row,  # noqa: E402
+                     num_text, out_row, parse_date, read, switch_row, text_row, to_display, variant)
 
 KIND_KEYS = ["call", "put"]
 EXCHANGE_KEYS = list(fees.MARKETS)
@@ -31,28 +32,58 @@ def days_until(text: str) -> int:
     return (parse_date(text) - dt.date.today()).days
 
 
-# پیش‌فرض ورودی‌ها برای هر بازار
-DEFAULTS = {
-    "tse": dict(spot="10000", strike="10000", vol="40", price="600", fee_price="500", qty="10"),
-    "us": dict(spot="100", strike="100", vol="25", price="2.5", fee_price="2.5", qty="10"),
-    "crypto": dict(spot="100000", strike="100000", vol="50", price="3500", fee_price="3500", qty="1"),
+# پیش‌فرض ورودی‌های فرم‌ها (فقط نمونه‌اند؛ کاربر عدد خودش را می‌نویسد)
+_EXTRA = {
+    "tse": dict(fee_price="500", qty="10"),
+    "us": dict(fee_price="2.5", qty="10"),
+    "crypto": dict(fee_price="3500", qty="1"),
 }
 
 
-def unit_word(key: str) -> str:
-    return t("unit.per_coin") if key == "crypto" else t("unit.per_share")
+def defaults(app_state) -> dict:
+    """پیش‌فرض‌های فرم برای بازار و محصول فعلی."""
+    spec = MK.product(app_state.market_key, app_state.product)
+    d = dict(spot=spec.spot, strike=spec.strike, vol=spec.vol, price=spec.price,
+             fee_price=spec.price, qty="1" if spec.index else "10", size=num_text(spec.size))
+    d.update(_EXTRA.get(app_state.market_key, {}))
+    return d
+
+
+# سازگاری با کد قدیمی‌تر
+DEFAULTS = {k: dict(spot=next(iter(v.values())).spot, strike=next(iter(v.values())).strike,
+                    vol=next(iter(v.values())).vol, price=next(iter(v.values())).price, **_EXTRA.get(k, {}))
+            for k, v in MK.PRODUCTS.items()}
+
+
+def unit_word(app_state) -> str:
+    if app_state.market_key == "crypto":
+        return t("unit.per_coin")
+    if MK.product(app_state.market_key, app_state.product).index:
+        return t("unit.per_point")
+    return t("unit.per_share")
+
+
+def style_info(mk: MK.Market) -> str:
+    return t("common.style_info", style=t("style.american" if mk.american else "style.european"),
+             settle=t("settle.cash" if mk.cash_settled else "settle.physical"))
 
 
 def _greek_num(x: float) -> str:
     v = to_display(x)
-    if CTX.display == "USD":
-        return fnum(v, 2 if abs(v) >= 1 else 4)
-    return fnum(v, 1)
+    if currency.decimals(CTX.display) == 0:
+        return fnum(v, 1 if abs(v) < 100 else 0)
+    return fnum(v, 2 if abs(v) >= 1 else 4)
 
 
 def _add(group, rows):
     for w in rows:
         group.add(w)
+
+
+def inputs_desc() -> str:
+    if CTX.native == CTX.display:
+        return t("common.inputs_in", ccy=ccy_name(CTX.native))
+    return t("common.inputs_outputs", ccy=ccy_name(CTX.native), out=ccy_name(CTX.display))
 
 
 class CalcPage(Adw.PreferencesPage):
@@ -62,19 +93,23 @@ class CalcPage(Adw.PreferencesPage):
         super().__init__(title=t("page.calc"), icon_name="accessories-calculator-symbolic")
         self.app_state = app_state
         self.key = app_state.market_key
-        dfl = DEFAULTS[self.key]
+        mk = app_state.market()
+        self.american = mk.american
+        dfl = defaults(app_state)
+        v = variant()
         u = self.recalc
         g = Adw.PreferencesGroup(title=t("calc.contract"),
-                                 description=t("common.inputs_in", ccy=ccy_name(CTX.native)))
+                                 description=t("common.inputs_in", ccy=ccy_name(CTX.native)) + t("sep")
+                                 + style_info(mk))
         self.kind = choice_row(t("field.kind"), kinds(), u)
-        self.spot = num_row(t("field.spot_" + self.key), dfl["spot"], u)
+        self.spot = num_row(t("field.spot_" + v), dfl["spot"], u)
         self.strike = num_row(t("field.strike"), dfl["strike"], u)
         self.expiry = text_row(t("calc.expiry_date"), "", u)
         self.days = num_row(t("field.days"), "30", u)
         self.vol = num_row(t("field.vol"), dfl["vol"], u)
         self.rate = num_row(t("field.rate"), f"{app_state.rate_pct():g}", u)
         self.q = num_row(t("field.div_yield"), "0", u)
-        self.q.set_visible(self.key == "us")
+        self.q.set_visible(self.key not in ("tse", "crypto"))
         self.market = num_row(t("calc.market_price"), "", u)
         _add(g, (self.kind, self.spot, self.strike, self.expiry, self.days, self.vol, self.rate,
                  self.q, self.market))
@@ -82,7 +117,7 @@ class CalcPage(Adw.PreferencesPage):
 
         o = Adw.PreferencesGroup(title=t("common.result"),
                                  description=t("common.outputs_in", ccy=ccy_name(CTX.display)))
-        self.o_price = out_row(t("calc.price_crr") if self.key == "us" else t("calc.price_bs"))
+        self.o_price = out_row(t("calc.price_crr") if self.american else t("calc.price_bs"))
         self.o_intr = out_row(t("calc.intrinsic"))
         self.o_time = out_row(t("calc.time_value"))
         self.o_iv = out_row(t("calc.iv"))
@@ -90,7 +125,7 @@ class CalcPage(Adw.PreferencesPage):
         _add(o, (self.o_price, self.o_intr, self.o_time, self.o_iv, self.o_bubble))
         self.add(o)
 
-        gk = Adw.PreferencesGroup(title=t("calc.greeks"), description=unit_word(self.key))
+        gk = Adw.PreferencesGroup(title=t("calc.greeks"), description=unit_word(app_state))
         self.o_delta = out_row(t("greek.delta"))
         self.o_gamma = out_row(t("greek.gamma"))
         self.o_theta = out_row(t("greek.theta"))
@@ -99,7 +134,7 @@ class CalcPage(Adw.PreferencesPage):
         _add(gk, (self.o_delta, self.o_gamma, self.o_theta, self.o_vega, self.o_rho))
         self.add(gk)
 
-        gb = Adw.PreferencesGroup(title=t("calc.breakeven"), description=t("calc.breakeven_desc_" + self.key))
+        gb = Adw.PreferencesGroup(title=t("calc.breakeven"), description=t("calc.breakeven_desc_" + v))
         self.o_be_long = out_row(t("calc.buyer"))
         self.o_be_short = out_row(t("calc.seller"))
         gb.add(self.o_be_long)
@@ -135,7 +170,7 @@ class CalcPage(Adw.PreferencesPage):
             days = read(self.days, minimum=0)
             vol = read(self.vol, minimum=0) / 100
             r = read(self.rate, minimum=-100) / 100
-            q = read(self.q, default=0.0) / 100 if self.key == "us" else 0.0
+            q = read(self.q, default=0.0) / 100 if self.q.get_visible() else 0.0
         except ValueError:
             return
         mk = self.app_state.market(q=q, spot=s)
@@ -179,41 +214,53 @@ class MarginPage(Adw.PreferencesPage):
         super().__init__(title=t("page.margin"), icon_name="security-medium-symbolic")
         self.app_state = app_state
         self.key = app_state.market_key
-        dfl = DEFAULTS[self.key]
+        mk = app_state.market()
+        self.index = mk.index
+        self.us_like = self.key == "us" or mk.generic      # فرمول سبک Cboe برای آمریکا و بازارهای جهانی
+        dfl = defaults(app_state)
+        v = variant()
         u = self.recalc
-        g = Adw.PreferencesGroup(title=t("margin.short_position"), description=t("margin.desc_" + self.key))
+        g = Adw.PreferencesGroup(title=t("margin.short_position"), description=t("margin.desc_" + v))
         self.kind = choice_row(t("margin.what_sell"), kinds(), u)
+        self.coverage = choice_row(t("margin.coverage"), [t("margin.naked"), t("margin.covered")], u)
         self.spot = num_row(t("margin.spot_close"), dfl["spot"], u)
         self.strike = num_row(t("field.strike"), dfl["strike"], u)
         self.price = num_row(t("margin.sell_price"), dfl["price"], u)
-        self.size = num_row(t("field.size_" + self.key), str(MK.DEFAULT_SIZE[self.key]), u)
+        self.size = num_row(t("field.size_" + v), num_text(mk.default_size), u)
         self.qty = num_row(t("field.qty"), "1", u)
-        _add(g, (self.kind, self.spot, self.strike, self.price, self.size, self.qty))
+        _add(g, (self.kind, self.coverage, self.spot, self.strike, self.price, self.size, self.qty))
+        self.coverage.set_visible(self.us_like and not self.index)
         if self.key == "crypto":
             self.size.set_visible(False)
         self.add(g)
-        if self.key == "us":
+        if self.us_like:
             sg = Adw.PreferencesGroup(title=t("margin.spread"), description=t("margin.spread_desc"))
             self.long_strike = num_row(t("margin.long_strike"), "", u)
             self.long_price = num_row(t("margin.long_price"), "", u)
             _add(sg, (self.long_strike, self.long_price))
             self.add(sg)
 
-        c = Adw.PreferencesGroup(title=t("margin.coeffs"), description=t("margin.coeffs_desc_" + self.key))
+        c = Adw.PreferencesGroup(title=t("margin.coeffs"),
+                                 description=t("margin.coeffs_desc_" + v) + t("sep") + t("margin.saved_note"))
         if self.key == "tse":
-            self.a = num_row(t("margin.coef_a"), "20", u)
-            self.b = num_row(t("margin.coef_b"), "10", u)
-            self.c = num_row(t("margin.coef_c"), "10000", u)
-            self.minr = num_row(t("margin.min_ratio"), "70", u)
-            _add(c, (self.a, self.b, self.c, self.minr))
-        elif self.key == "us":
-            self.a = num_row(t("margin.us_a"), "20", u)
-            self.b = num_row(t("margin.us_b"), "10", u)
-            _add(c, (self.a, self.b))
+            dflt = dict(a=20, b=10, c=10000, minr=70)
+            labels = (("a", "margin.coef_a"), ("b", "margin.coef_b"), ("c", "margin.coef_c"),
+                      ("minr", "margin.min_ratio"))
+        elif self.us_like:
+            dflt = dict(a=15, b=10) if self.index else dict(a=20, b=10)
+            labels = (("a", "margin.us_a"), ("b", "margin.us_b"))
         else:
-            self.a = num_row(t("margin.crypto_base"), "15", u)
-            self.b = num_row(t("margin.crypto_min"), "10", u)
-            _add(c, (self.a, self.b))
+            dflt = dict(a=15, b=10)
+            labels = (("a", "margin.crypto_base"), ("b", "margin.crypto_min"))
+        saved = app_state.margin_coeffs(dflt)
+        self.coef_rows = {}
+        for name, label in labels:
+            row = num_row(t(label), num_text(saved[name]), self.on_coeff)
+            self.coef_rows[name] = row
+            c.add(row)
+        self.a, self.b = self.coef_rows["a"], self.coef_rows["b"]
+        self.c = self.coef_rows.get("c")
+        self.minr = self.coef_rows.get("minr")
         self.add(c)
 
         o = Adw.PreferencesGroup(title=t("common.result"),
@@ -230,17 +277,20 @@ class MarginPage(Adw.PreferencesPage):
             self.o_alt = out_row(t("margin.alt"))
             rows = (self.o_loss, self.o_i1, self.o_i2, self.o_v1, self.o_v2, self.o_per,
                     self.o_total, self.o_min, self.o_alt)
-        elif self.key == "us":
+        elif self.us_like:
             self.o_otm = out_row(t("margin.otm"))
             self.o_a = out_row(t("margin.us_a_part"))
             self.o_b = out_row(t("margin.us_b_part"))
             self.o_per = out_row(t("margin.per_contract"))
-            self.o_total = out_row(t("margin.total_naked"))
+            self.o_total = out_row(t("margin.total_naked") if self.key == "us" else t("margin.total_approx"))
+            self.o_cov_req = out_row(t("margin.cov_call_req"))
+            self.o_cov_coll = out_row(t("margin.cov_shares"))
+            self.o_cov_prem = out_row(t("margin.cov_premium"))
             self.o_sp_type = out_row(t("margin.spread_type"))
             self.o_sp_req = out_row(t("margin.spread_req"))
             self.o_sp_loss = out_row(t("margin.spread_loss"))
-            rows = (self.o_otm, self.o_a, self.o_b, self.o_per, self.o_total,
-                    self.o_sp_type, self.o_sp_req, self.o_sp_loss)
+            rows = (self.o_otm, self.o_a, self.o_b, self.o_per, self.o_total, self.o_cov_req,
+                    self.o_cov_coll, self.o_cov_prem, self.o_sp_type, self.o_sp_req, self.o_sp_loss)
         else:
             self.o_otm = out_row(t("margin.otm"))
             self.o_ratio = out_row(t("margin.crypto_ratio"))
@@ -249,6 +299,14 @@ class MarginPage(Adw.PreferencesPage):
             rows = (self.o_otm, self.o_ratio, self.o_per, self.o_total)
         _add(o, rows)
         self.add(o)
+        self.recalc()
+
+    def on_coeff(self):
+        try:
+            vals = {n: read(r) for n, r in self.coef_rows.items()}
+        except ValueError:
+            return
+        self.app_state.set_margin_coeffs(vals)
         self.recalc()
 
     def recalc(self):
@@ -261,12 +319,12 @@ class MarginPage(Adw.PreferencesPage):
                 size = 1.0
                 qty = read(self.qty, minimum=0.1)
             else:
-                size = int(read(self.size, minimum=1))
+                size = read(self.size, minimum=1e-9)
                 qty = int(read(self.qty, minimum=1))
             a = read(self.a) / 100
             b = read(self.b) / 100
             if self.key == "tse":
-                m = margin.margin(kind, s, k, p, size, qty, a, b, read(self.c, minimum=1),
+                m = margin.margin(kind, s, k, p, int(size), qty, a, b, read(self.c, minimum=1),
                                   read(self.minr) / 100)
         except ValueError:
             return
@@ -283,13 +341,25 @@ class MarginPage(Adw.PreferencesPage):
             if m.alt_text_rule is not None:
                 self.o_alt.value.set_label(fmoney(m.alt_text_rule))
             return
-        if self.key == "us":
+        if self.us_like:
+            covered = self.coverage.get_visible() and self.coverage.get_selected() == 1
             m = margin.margin_us(kind, s, k, p, size, qty, a, b)
+            for r in (self.o_otm, self.o_a, self.o_b, self.o_per, self.o_total):
+                r.set_visible(not covered)
+            for r in (self.o_cov_req, self.o_cov_coll, self.o_cov_prem):
+                r.set_visible(covered)
             self.o_otm.value.set_label(fmoney(m.otm))
             self.o_a.value.set_label(fmoney(m.a_part))
             self.o_b.value.set_label(fmoney(m.b_part))
             self.o_per.value.set_label(fmoney(m.per_contract))
             self.o_total.value.set_label(fmoney(m.total))
+            if covered:
+                cv = margin.covered(kind, s, k, p, size, qty)
+                self.o_cov_req.set_title(t("margin.cov_call_req" if kind == "call" else "margin.cov_put_req"))
+                self.o_cov_coll.set_title(t("margin.cov_shares" if kind == "call" else "margin.cov_put_cash"))
+                self.o_cov_req.value.set_label(fmoney(cv.requirement))
+                self.o_cov_coll.value.set_label(fmoney(cv.collateral))
+                self.o_cov_prem.value.set_label(fmoney(cv.premium))
             sp = None
             if self.long_strike.get_text().strip():
                 try:
@@ -312,12 +382,34 @@ class MarginPage(Adw.PreferencesPage):
         self.o_total.value.set_label(fmoney(m.total))
 
 
+# ردیف‌های کارمزد بازارهای جهانی: (فیلد، کلید برچسب، ضریب نمایش، مبلغ است؟)
+GEN_FIELDS = (
+    ("commission", "settings.g_commission", 1, True),
+    ("commission_order", "settings.g_commission_order", 1, True),
+    ("commission_pct", "settings.g_commission_pct", 100, False),
+    ("exch_fee", "settings.g_exch_fee", 1, True),
+    ("exch_pct", "settings.g_exch_pct", 100, False),
+    ("reg_pct", "settings.g_reg_pct", 100, False),
+    ("buy_tax_pct", "settings.g_buy_tax_pct", 100, False),
+    ("sell_tax_pct", "settings.g_sell_tax_pct", 100, False),
+    ("gst_pct", "settings.g_gst_pct", 100, False),
+    ("exercise_fee", "settings.g_exercise_fee", 1, True),
+    ("cash_ex_tax_pct", "settings.g_cash_ex_tax_pct", 100, False),
+    ("delivery_buyer_pct", "settings.g_delivery_buyer_pct", 100, False),
+    ("delivery_seller_pct", "settings.g_delivery_seller_pct", 100, False),
+    ("stock_pct", "settings.g_stock_pct", 100, False),
+)
+
+
 class FeesPage(Adw.PreferencesPage):
     def __init__(self, app_state):
         super().__init__(title=t("page.fees"), icon_name="view-list-bullet-symbolic")
         self.app_state = app_state
         self.key = app_state.market_key
-        dfl = DEFAULTS[self.key]
+        mk = app_state.market()
+        self.generic = mk.generic
+        dfl = defaults(app_state)
+        v = variant()
         u = self.recalc
         g = Adw.PreferencesGroup(title=t("fees.trade"), description=t("fees.trade_desc"))
         self.exchange = choice_row(t("field.exchange"), exchange_names(), u)
@@ -325,16 +417,16 @@ class FeesPage(Adw.PreferencesPage):
         self.side = choice_row(t("fees.position"), [t("fees.long_holder"), t("fees.short_writer")], u)
         self.price = num_row(t("fees.option_price"), dfl["fee_price"], u)
         self.strike = num_row(t("field.strike"), dfl["strike"], u)
-        self.spot = num_row(t("fees.settle_spot") if self.key == "crypto" else t("field.spot_" + self.key),
-                            dfl["spot"], u)
-        self.size = num_row(t("field.size_" + self.key), str(MK.DEFAULT_SIZE[self.key]), u)
+        cash_spot = self.key == "crypto" or (self.generic and mk.cash_settled)
+        self.spot = num_row(t("fees.settle_spot") if cash_spot else t("field.spot_" + v), dfl["spot"], u)
+        self.size = num_row(t("field.size_" + v), num_text(mk.default_size), u)
         self.qty = num_row(t("field.qty"), dfl["qty"], u)
         self.fund = switch_row(t("field.fund"), t("fees.fund_sub"), u)
         _add(g, (self.exchange, self.kind, self.side, self.price, self.strike, self.spot, self.size,
                  self.qty, self.fund))
         self.exchange.set_visible(self.key == "tse")
         self.fund.set_visible(self.key == "tse")
-        self.spot.set_visible(self.key == "crypto")
+        self.spot.set_visible(cash_spot)
         self.size.set_visible(self.key != "crypto")
         self.add(g)
 
@@ -350,6 +442,11 @@ class FeesPage(Adw.PreferencesPage):
             self.o_ex = out_row(t("fees.us_ex"))
             self.o_tax = out_row(t("fees.us_sec_delivery"))
             self.o_total = out_row(t("fees.total_exercised"))
+        elif self.generic:
+            self.o_trade = out_row(t("fees.gen_trade"))
+            self.o_ex = out_row(t("fees.gen_ex_cash") if mk.cash_settled else t("fees.gen_ex_phys"))
+            self.o_tax = out_row(t("fees.exch_only"))
+            self.o_total = out_row(t("fees.total_settled") if mk.cash_settled else t("fees.total_exercised"))
         else:
             self.o_trade = out_row(t("fees.crypto_trade"))
             self.o_ex = out_row(t("fees.crypto_settle"))
@@ -359,11 +456,24 @@ class FeesPage(Adw.PreferencesPage):
         _add(o, (self.o_trade, self.o_ex, self.o_tax, self.o_total, self.o_be))
         self.add(o)
 
-        # تنظیمات: نرخ دلار و کارمزدهای قابل تغییر بازار
+        # تنظیمات: نرخ ارزها و کارمزدهای قابل تغییر بازار
         st = Adw.PreferencesGroup(title=t("settings.title"), description=t("settings.desc"))
-        self.usd_irr = num_row(t("settings.usd_irr"), f"{app_state.usd_irr:g}", self.save_settings)
-        st.add(self.usd_irr)
+        rates = Adw.ExpanderRow(title=t("settings.rates"), subtitle=t("settings.rates_sub"))
+        rates.set_use_markup(False)
+        self.rates_exp = rates
+        self.usd_irr = num_row(t("settings.usd_irr"), num_text(app_state.usd_irr), self.save_settings)
+        rates.add_row(self.usd_irr)
+        self.rate_rows = {}
+        for c in currency.CURRENCIES:
+            if c in ("IRR", "USD"):
+                continue
+            row = num_row(t("settings.rate_row", ccy=t("ccy." + c)), f"{app_state.rates[c]:.6g}",
+                          self.save_settings)
+            self.rate_rows[c] = row
+            rates.add_row(row)
+        st.add(rates)
         self.fee_rows = {}
+        ccy_major = currency.display_default(mk.currency)
         if self.key == "us":
             f = app_state.us_fees
             spec = [("commission", "settings.us_commission", f.commission, 1),
@@ -371,29 +481,49 @@ class FeesPage(Adw.PreferencesPage):
                     ("exercise", "settings.us_exercise", f.exercise, 1),
                     ("sec_rate", "settings.us_sec", f.sec_rate, 1e6),
                     ("stock_commission", "settings.us_stock", f.stock_commission, 1)]
+            for name, label, val, scale in spec:
+                row = num_row(t(label), f"{val * scale:.6g}", self.save_settings)
+                self.fee_rows[name] = (row, scale)
+                st.add(row)
         elif self.key == "crypto":
             f = app_state.crypto_fees
             spec = [("trade_rate", "settings.cr_trade", f.trade_rate, 100),
                     ("trade_cap", "settings.cr_trade_cap", f.trade_cap, 100),
                     ("settle_rate", "settings.cr_settle", f.settle_rate, 100),
-                    ("settle_cap", "settings.cr_settle_cap", f.settle_cap, 100)]
-        else:
-            spec = []
-        for name, label, val, scale in spec:
-            row = num_row(t(label), f"{val * scale:.6g}", self.save_settings)
-            self.fee_rows[name] = (row, scale)
-            st.add(row)
+                    ("settle_cap", "settings.cr_settle_cap", f.settle_cap, 100),
+                    ("spot_rate", "settings.cr_spot", f.spot_rate, 100)]
+            for name, label, val, scale in spec:
+                row = num_row(t(label), f"{val * scale:.6g}", self.save_settings)
+                self.fee_rows[name] = (row, scale)
+                st.add(row)
+        elif self.generic:
+            gf = app_state.gen_fees[self.key]
+            exp = Adw.ExpanderRow(title=t("settings.gen_fees", market=t("market." + self.key)),
+                                  subtitle=t("settings.gen_fees_sub"))
+            exp.set_use_markup(False)
+            self.fees_exp = exp
+            for name, label, scale, money in GEN_FIELDS:
+                val = gf.exch_fee.get(app_state.product, 0.0) if name == "exch_fee" else getattr(gf, name)
+                title = t(label, ccy=ccy_name(ccy_major)) if money else t(label)
+                row = num_row(title, f"{val * scale:.6g}", self.save_settings)
+                self.fee_rows[name] = (row, scale)
+                exp.add_row(row)
+            st.add(exp)
         self.add(st)
         self.recalc()
 
     def save_settings(self):
         try:
             rate = read(self.usd_irr, minimum=1)
+            rates = {c: read(r, minimum=1e-12) for c, r in self.rate_rows.items()}
             vals = {n: read(r, minimum=0) / sc for n, (r, sc) in self.fee_rows.items()}
         except ValueError:
             return
         self.app_state.set_usd_irr(rate)
+        self.app_state.set_rates(rates)
         if vals:
+            if self.generic:
+                vals["exch_fee"] = {self.app_state.product: vals["exch_fee"]}
             self.app_state.set_fees(self.key, vals)
         self.recalc()
 
@@ -409,14 +539,15 @@ class FeesPage(Adw.PreferencesPage):
                 size = 1.0
                 qty = read(self.qty, minimum=0.1)
             else:
-                s = k
-                size = int(read(self.size, minimum=1))
+                s = read(self.spot, minimum=1e-9) if self.spot.get_visible() else k
+                size = read(self.size, minimum=1e-9)
                 qty = int(read(self.qty, minimum=1))
         except ValueError:
             return
         fund = self.fund.switch.get_active()
         trade_side = "buy" if side == "long" else "sell"
         if self.key == "tse":
+            size = int(size)
             tf = fees.trade_fee(p * size * qty, ex, trade_side, self.app_state.fs)
             exf = k * size * qty * self.app_state.fs.exercise_rate
             total_ex = fees.exercise_costs(kind, side, k, size, qty, True, fund, self.app_state.fs)
@@ -436,8 +567,18 @@ class FeesPage(Adw.PreferencesPage):
             self.o_ex.value.set_label(fmoney(exf))
             self.o_tax.value.set_label(fmoney(total_ex - exf))
             self.o_total.value.set_label(fmoney(tf + total_ex))
+        elif self.generic:
+            settle_s = s if mk.cash_settled else k
+            total_ex = mk.expiry_cost(kind, side, k, size, qty, settle_s)
+            exch = mk.gen.exch_fee.get(mk.product, 0.0) * qty * mk.fee_scale
+            self.o_trade.value.set_label(fmoney(tf))
+            if mk.cash_settled and intrinsic(kind, s, k) <= 0:
+                self.o_ex.value.set_label(t("fees.otm_no_fee"))
+            else:
+                self.o_ex.value.set_label(fmoney(total_ex))
+            self.o_tax.value.set_label(fmoney(exch))
+            self.o_total.value.set_label(fmoney(tf + total_ex))
         else:
-            from ..core.pricing import intrinsic
             per_trade = MK.crypto_trade_fee_per_contract(s, p, mk.crypto)
             capped = mk.crypto.trade_cap * p < mk.crypto.trade_rate * s
             value = intrinsic(kind, s, k)

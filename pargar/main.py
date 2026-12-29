@@ -23,8 +23,10 @@ APP_ID = "io.github.Arian_Rostaei.Pargar"
 class AppState:
     """تنظیمات ماندگار (در جدول settings دفتر معاملات) و ساخت قواعد بازار."""
 
-    def __init__(self):
-        self.journal = Journal()
+    THEMES = ("system", "light", "dark")
+
+    def __init__(self, path=None):
+        self.journal = Journal(path)
         g = self.journal.get_setting
         self.lang = g("lang", "fa") if g("lang", "fa") in i18n.LANGS else "fa"
         self.market_key = g("market", "tse") if g("market", "tse") in MK.KEYS else "tse"
@@ -34,22 +36,46 @@ class AppState:
             self.usd_irr = float(g("usd_irr", str(currency.DEFAULT_USD_IRR)))
         except ValueError:
             self.usd_irr = currency.DEFAULT_USD_IRR
+        self.rates = dict(currency.DEFAULT_RATES)
+        for k, v in self._json("ccy_rates").items():
+            try:
+                if k in self.rates and float(v) > 0:
+                    self.rates[k] = float(v)
+            except (TypeError, ValueError):
+                pass
+        self.theme = g("theme", "system") if g("theme", "system") in self.THEMES else "system"
+        self.products = {k: g("product_" + k, MK.default_product(k)) for k in MK.KEYS}
+        for k, v in self.products.items():
+            if v not in MK.PRODUCTS[k]:
+                self.products[k] = MK.default_product(k)
         self.fs = fees.FeeSettings()
         self.us_fees = MK.USFees.from_dict(self._json("fees_us"))
         self.crypto_fees = MK.CryptoFees.from_dict(self._json("fees_crypto"))
+        self.gen_fees = {k: MK.GenericFees.from_dict(self._json("fees_" + k), MK.gen_default(k))
+                         for k in MK.GENERIC}
         self.journal.us_fees = self.us_fees
         self.journal.crypto_fees = self.crypto_fees
+        self.journal.gen_fees = self.gen_fees
 
     def _json(self, key):
         try:
-            return json.loads(self.journal.get_setting(key, "") or "{}")
+            v = json.loads(self.journal.get_setting(key, "") or "{}")
+            return v if isinstance(v, dict) else {}
         except ValueError:
             return {}
 
     @property
+    def product(self) -> str:
+        return self.products[self.market_key]
+
+    @property
+    def native_ccy(self) -> str:
+        return MK.product(self.market_key, self.product).ccy
+
+    @property
     def display_ccy(self) -> str:
-        """واحد پول نمایش؛ تا کاربر انتخاب نکرده، همان واحد بومی بازار."""
-        return self.display_ccy_set or MK.CURRENCY[self.market_key]
+        """واحد پول نمایش؛ تا کاربر انتخاب نکرده، همان واحد بومی بازار (پنس به پوند)."""
+        return self.display_ccy_set or currency.display_default(self.native_ccy)
 
     def rate_pct(self) -> float:
         k = self.market_key
@@ -61,7 +87,9 @@ class AppState:
             return MK.DEFAULT_RATE_PCT[k]
 
     def market(self, **kw) -> MK.Market:
-        return MK.Market(self.market_key, fs=self.fs, us=self.us_fees, crypto=self.crypto_fees, **kw)
+        kw.setdefault("product", self.product)
+        return MK.Market(self.market_key, fs=self.fs, us=self.us_fees, crypto=self.crypto_fees,
+                         gen=self.gen_fees.get(self.market_key), **kw)
 
     def set(self, key: str, value: str):
         if key == "lang":
@@ -70,6 +98,11 @@ class AppState:
             self.market_key = value
         elif key == "display_ccy":
             self.display_ccy_set = value
+        elif key == "theme":
+            self.theme = value
+        elif key == "product":
+            self.products[self.market_key] = value
+            key = "product_" + self.market_key
         self.journal.set_setting(key, value)
 
     def set_usd_irr(self, rate: float):
@@ -77,6 +110,12 @@ class AppState:
         self.journal.set_setting("usd_irr", f"{rate:g}")
         from .ui import common
         common.CTX.usd_irr = rate
+
+    def set_rates(self, vals: dict):
+        self.rates.update(vals)
+        self.journal.set_setting("ccy_rates", json.dumps(self.rates))
+        from .ui import common
+        common.CTX.rates = self.rates
 
     def set_fees(self, key: str, vals: dict):
         if key == "us":
@@ -87,6 +126,29 @@ class AppState:
             for k, v in vals.items():
                 setattr(self.crypto_fees, k, v)
             self.journal.set_setting("fees_crypto", json.dumps(self.crypto_fees.to_dict()))
+        elif key in MK.GENERIC:
+            g = self.gen_fees[key]
+            for k, v in vals.items():
+                if k == "exch_fee":
+                    g.exch_fee.update(v)
+                else:
+                    setattr(g, k, v)
+            self.journal.set_setting("fees_" + key, json.dumps(g.to_dict()))
+
+    # --- ضرایب وجه تضمین (برای هر بازار و محصول)
+    def margin_coeffs(self, defaults: dict) -> dict:
+        saved = self._json(f"margin_{self.market_key}_{self.product}")
+        out = dict(defaults)
+        for k, v in saved.items():
+            if k in out:
+                try:
+                    out[k] = float(v)
+                except (TypeError, ValueError):
+                    pass
+        return out
+
+    def set_margin_coeffs(self, vals: dict):
+        self.journal.set_setting(f"margin_{self.market_key}_{self.product}", json.dumps(vals))
 
 
 class PargarApp(Adw.Application):
@@ -113,7 +175,8 @@ class PargarApp(Adw.Application):
         self.state_obj = AppState()
         st = self.state_obj
         for name, cur, key in (("lang", st.lang, "lang"), ("market", st.market_key, "market"),
-                               ("ccy", st.display_ccy, "display_ccy")):
+                               ("ccy", st.display_ccy, "display_ccy"), ("theme", st.theme, "theme"),
+                               ("product", st.product, "product")):
             a = Gio.SimpleAction.new_stateful(name, GLib.VariantType.new("s"), GLib.Variant.new_string(cur))
             a.connect("change-state", self._on_setting, key)
             self.add_action(a)
@@ -124,15 +187,30 @@ class PargarApp(Adw.Application):
         i18n.set_lang(st.lang)
         Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL if st.lang == "fa" else Gtk.TextDirection.LTR)
         from .ui import common
-        common.configure(st.market_key, MK.CURRENCY[st.market_key], st.display_ccy, st.usd_irr)
-        for name, val in (("lang", st.lang), ("market", st.market_key), ("ccy", st.display_ccy)):
+        spec = MK.product(st.market_key, st.product)
+        common.configure(st.market_key, spec.ccy, st.display_ccy, st.usd_irr, st.rates,
+                         st.product, spec.index)
+        self.apply_theme()
+        for name, val in (("lang", st.lang), ("market", st.market_key), ("ccy", st.display_ccy),
+                          ("theme", st.theme), ("product", st.product)):
             a = self.lookup_action(name)
             if a is not None:
                 a.set_state(GLib.Variant.new_string(val))
 
+    def apply_theme(self):
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme({"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK}
+                            .get(self.state_obj.theme, Adw.ColorScheme.DEFAULT))
+
     def _on_setting(self, action, value, key):
         v = value.get_string()
         if action.get_state().get_string() == v and key != "display_ccy":
+            return
+        if key == "theme":
+            # ظاهر بدون ساختن دوبارهٔ پنجره عوض می‌شود
+            self.state_obj.set(key, v)
+            action.set_state(value)
+            self.apply_theme()
             return
         self.apply_setting(key, v)
 

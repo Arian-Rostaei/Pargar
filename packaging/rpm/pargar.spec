@@ -1,5 +1,5 @@
 Name:           pargar
-Version:        %{?pargar_version}%{!?pargar_version:0.3.0}
+Version:        %{?pargar_version}%{!?pargar_version:0.4.0}
 Release:        1%{?dist}
 Summary:        Options calculator and trade journal for Tehran, US and crypto options
 License:        GPL-3.0-or-later
@@ -36,6 +36,8 @@ rm -rf %{buildroot}%{_datadir}/licenses/pargar
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Arian_Rostaei.Pargar.svg
 
 %changelog
+* Tue Dec 29 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.4.0-1
+- Seven global markets, 13 display currencies, calendar spreads, what-if, tools page
 * Tue Dec 29 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.3.0-1
 - English interface, US and crypto options, display currency
 * Mon Dec 28 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.1.2-1

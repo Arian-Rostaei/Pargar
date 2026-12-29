@@ -317,10 +317,21 @@ def test_i18n_key_parity_and_placeholders():
     for name in strategy.PRESETS:
         assert "preset." + name in i18n.STRINGS
     for k in markets.KEYS:
-        for prefix in ("market.", "market_short.", "model.", "field.spot_", "field.size_", "kind.underlying_",
-                       "leg.price_", "leg.stock_sub_", "calc.breakeven_desc_", "matrix.desc_", "summary.delta_",
-                       "journal.symbol_", "margin.desc_", "margin.coeffs_desc_"):
+        for prefix in ("market.", "market_short."):
             assert prefix + k in i18n.STRINGS, prefix + k
+        for p in markets.PRODUCTS[k]:
+            assert "prod." + p in i18n.STRINGS, p
+    # رشته‌های وابسته به بازار: سه بازار قدیمی و دو گونهٔ بازارهای جهانی (سهام و شاخص)
+    for k in ("tse", "us", "crypto", "stock", "index"):
+        for prefix in ("field.spot_", "field.size_", "kind.underlying_", "leg.price_", "leg.stock_sub_",
+                       "calc.breakeven_desc_", "matrix.desc_", "summary.delta_", "journal.symbol_",
+                       "margin.desc_", "margin.coeffs_desc_"):
+            assert prefix + k in i18n.STRINGS, prefix + k
+    for g, _ in markets.GROUPS:
+        assert "group." + g in i18n.STRINGS
+    from pargar.core import currency as C
+    for c in C.KNOWN:
+        assert "ccy." + c in i18n.STRINGS and "ccy_unit." + c in i18n.STRINGS
 
 
 def test_english_strings_have_no_persian_letters():
@@ -412,3 +423,354 @@ def test_journal_markets_and_filter(tmp_path):
     assert j.totals("tse")["trades"] == 1 and j.totals()["trades"] == 4
     with pytest.raises(ValueError):
         j.add(Trade(d, "BTC-C", "call", "buy", qty=0.05, price=3000, size=1, market="crypto"))
+
+
+# --- نسخهٔ ۰٫۴: بازارهای جهانی، واحدهای پول، چندسررسیدی، ابزارها
+from pargar.core import tools  # noqa: E402
+
+
+def test_market_products_specs():
+    assert markets.make("eurex", product="oesx").default_size == 10
+    assert markets.make("eurex", product="odax").default_size == 5
+    assert markets.make("lse", product="ukx").default_size == 10
+    assert markets.make("asx", product="xjo").default_size == 10
+    assert markets.make("jpx", product="n225").default_size == 1000
+    assert markets.make("jpx", product="n225mini").default_size == 100
+    assert markets.make("hkex", product="hsi").default_size == 50
+    assert markets.make("nse", product="nifty").default_size == 65
+    assert markets.make("nse", product="banknifty").default_size == 30
+    assert markets.make("mx", product="sxo").default_size == 100
+    # سبک اعمال و تسویه
+    for key in ("eurex", "lse", "asx", "hkex", "mx", "us"):
+        mk = markets.make(key, product="stock")
+        assert mk.american and not mk.cash_settled and not mk.index
+    for key, prod in (("eurex", "oesx"), ("lse", "ukx"), ("asx", "xjo"), ("jpx", "n225"), ("hkex", "hsi"),
+                      ("nse", "nifty"), ("mx", "sxo")):
+        mk = markets.make(key, product=prod)
+        assert mk.index and mk.cash_settled and not mk.american
+    assert not markets.make("jpx", product="stock").american      # آپشن سهام ژاپن اروپایی
+    assert not markets.make("nse", product="stock").american
+    assert not markets.make("nse", product="stock").cash_settled
+    assert markets.make("lse").currency == "GBX" and markets.make("lse", product="ukx").currency == "GBP"
+    assert markets.make("eurex", product="bogus").product == "stock"
+
+
+def test_american_markets_use_binomial():
+    for key in ("eurex", "lse", "asx", "hkex", "mx"):
+        mk = markets.make(key, product="stock", q=0.0)
+        am = mk.price("put", 60, 100, 365, 0.08, 0.2)
+        assert am == pytest.approx(pricing.american_price("put", 60, 100, 365, 0.08, 0.2), rel=1e-12)
+        assert am > pricing.bs_price("put", 60, 100, 365, 0.08, 0.2) + 1
+    mk = markets.make("eurex", product="oesx", q=0.03)
+    assert mk.price("call", 5000, 5000, 90, 0.02, 0.18) == pytest.approx(
+        pricing.bs_price("call", 5000, 5000, 90, 0.02, 0.18, 0.03))
+
+
+def test_bsm_dividend_parity_and_greeks():
+    s, k, d, r, v, q = 5000, 5100, 120, 0.02, 0.2, 0.03
+    c = pricing.bs_price("call", s, k, d, r, v, q)
+    p = pricing.bs_price("put", s, k, d, r, v, q)
+    t = d / 365
+    assert c - p == pytest.approx(s * math.exp(-q * t) - k * math.exp(-r * t), rel=1e-9)
+    g = pricing.greeks("call", s, k, d, r, v, q)
+    h = 0.5
+    fd = (pricing.bs_price("call", s + h, k, d, r, v, q) - pricing.bs_price("call", s - h, k, d, r, v, q)) / (2 * h)
+    assert g.delta == pytest.approx(fd, rel=1e-5)
+    assert pricing.implied_vol("call", c, s, k, d, r, q) == pytest.approx(v, abs=1e-4)
+
+
+def test_eurex_fees():
+    mk = markets.make("eurex", product="oesx")
+    # ۱۰ قرارداد: کمیسیون ۱٫۵ + کارمزد بورس ۰٫۳۶ یورو برای هر قرارداد
+    assert mk.option_fee(100, 10, 10, "buy") == pytest.approx(18.6)
+    assert markets.make("eurex", product="odax").option_fee(100, 5, 2, "sell") == pytest.approx(2 * 2.1)
+    assert markets.make("eurex").option_fee(3, 100, 1, "buy") == pytest.approx(1.67)
+    # شاخص نقدی: هزینهٔ تسویه صفر، اعمال فقط در سود
+    assert mk.expiry_cost("call", "long", 5000, 10, 1, 5100) == 0
+    assert mk.exercises("call", 5000.5, 5000, 10, 1) and not mk.exercises("put", 5000.5, 5000, 10, 1)
+
+
+def test_lse_pence_and_stamp_duty():
+    mk = markets.make("lse")
+    assert mk.fee_scale == 100
+    # ۲ قرارداد × ۱۰۰۰ سهم، پرمیوم ۲۰ پنس: کارمزدها به پنس (۱٫۷ + ۰٫۱ پوند هر قرارداد)
+    assert mk.option_fee(20, 1000, 2, "buy") == pytest.approx(2 * 180)
+    # خریدار سهم در تحویل ۰٫۵٪ ارزش اعمال تمبر می‌دهد (کال خریده، پوت فروخته)
+    v = 500 * 1000 * 1
+    assert mk.expiry_cost("call", "long", 500, 1000, 1, 520) == pytest.approx(0.005 * v)
+    assert mk.expiry_cost("put", "short", 500, 1000, 1, 480) == pytest.approx(0.005 * v)
+    assert mk.expiry_cost("call", "short", 500, 1000, 1, 520) == 0
+    # پرمیوم به پنس، نمایش به پوند
+    assert currency.convert(36000, "GBX", "GBP") == pytest.approx(360)
+    ukx = markets.make("lse", product="ukx")
+    assert ukx.option_fee(180, 10, 1, "buy") == pytest.approx(2.2)
+
+
+def test_hkex_fees_and_levies():
+    mk = markets.make("hkex", product="hsi")
+    assert mk.option_fee(500, 50, 1, "buy") == pytest.approx(0.0025 * 25000 + 10.54)
+    st = markets.make("hkex")
+    v = 100 * 500 * 2
+    # دارنده: کارمزد اعمال ۲ دلار هر قرارداد + کمیسیون و تمبر و عوارض روی ارزش تحویل
+    assert st.expiry_cost("call", "long", 100, 500, 2, 110) == pytest.approx(4 + v * (0.0025 + 0.001085))
+    assert st.expiry_cost("call", "short", 100, 500, 2, 110) == pytest.approx(v * (0.0025 + 0.001085))
+
+
+def test_nse_charges():
+    mk = markets.make("nse", product="nifty")
+    prem = 250 * 65 * 2   # ۳۲٬۵۰۰ روپیه
+    base = 20 + prem * (0.0003553 + 0.000001)
+    buy = base * 1.18 + prem * 0.00003
+    sell = base * 1.18 + prem * 0.0015
+    assert mk.option_fee(250, 65, 2, "buy") == pytest.approx(buy)
+    assert mk.option_fee(250, 65, 2, "sell") == pytest.approx(sell)
+    # STT اعمال: ۰٫۱۵٪ ارزش ذاتی، فقط دارنده
+    assert mk.expiry_cost("call", "long", 25000, 65, 1, 25200) == pytest.approx(0.0015 * 200 * 65)
+    assert mk.expiry_cost("call", "short", 25000, 65, 1, 25200) == 0
+    # آپشن سهام هند: تحویل فیزیکی، STT تحویل هر دو طرف
+    st = markets.make("nse", product="stock")
+    v = 1500 * 500
+    assert st.expiry_cost("call", "long", 1500, 500, 1, 1600) == pytest.approx(v * 0.00115)
+    assert st.expiry_cost("call", "short", 1500, 500, 1, 1600) == pytest.approx(v * 0.001)
+
+
+def test_generic_fees_round_trip_and_editable():
+    g = markets.GenericFees.from_dict({"commission": 2, "exch_fee": {"oesx": 0.5}}, markets.gen_default("eurex"))
+    assert g.commission == 2 and g.exch_fee["oesx"] == 0.5 and g.exch_fee["odax"] == 0.6
+    g2 = markets.GenericFees.from_dict(g.to_dict(), markets.gen_default("eurex"))
+    assert g2 == g
+    mk = markets.make("eurex", product="oesx", gen=g)
+    assert mk.option_fee(100, 10, 1, "buy") == pytest.approx(2.5)
+    assert markets.gen_default("eurex").commission == 1.5     # پیش‌فرض دست نخورده
+
+
+def test_generic_margin_and_covered():
+    m = margin.margin_us("put", spot=5000, strike=4800, premium=40, mult=10, a=0.15, b=0.10)
+    assert m.per_contract == pytest.approx((40 + max(0.15 * 5000 - 200, 0.10 * 4800)) * 10)
+    c = margin.covered("call", 100, 110, 2, 100, 3)
+    assert c.requirement == 0 and c.collateral == pytest.approx(30000) and c.premium == pytest.approx(600)
+    p = margin.covered("put", 100, 95, 2, 100, 1)
+    assert p.collateral == pytest.approx(9500) and p.requirement == pytest.approx(9300)
+
+
+def test_presets_new_markets():
+    for key in markets.GENERIC:
+        for prod, spec in markets.PRODUCTS[key].items():
+            mk = markets.make(key, product=prod, spot=float(spec.spot))
+            for name in strategy.PRESETS:
+                legs = strategy.build_preset(name, float(spec.spot), 30, 0.03, 0.2, mk)
+                assert all(l.size == spec.size for l in legs)
+                strategy.summarize(legs, float(spec.spot), 30, 0.03, 0.2, mk)
+
+
+def test_currency_via_usd():
+    rates = {"EUR": 1.10, "JPY": 0.0068, "INR": 0.0115}
+    assert currency.convert(100, "EUR", "USD", rates=rates) == pytest.approx(110)
+    assert currency.convert(110, "USD", "EUR", rates=rates) == pytest.approx(100)
+    assert currency.convert(100, "EUR", "JPY", rates=rates) == pytest.approx(110 / 0.0068)
+    assert currency.convert(1, "EUR", "IRR", usd_irr=1_000_000, rates=rates) == pytest.approx(1_100_000)
+    assert currency.convert(1000, "INR", "EUR", rates=rates) == pytest.approx(11.5 / 1.10)
+    assert currency.convert(250, "GBX", "USD", rates={"GBP": 1.3}) == pytest.approx(3.25)
+    assert currency.decimals("JPY") == 0 and currency.decimals("IRR") == 0 and currency.decimals("EUR") == 2
+    for c in currency.CURRENCIES:
+        assert c in currency.SYMBOLS
+    with pytest.raises(ValueError):
+        currency.convert(1, "EUR", "USD", rates={"EUR": 0})
+    with pytest.raises(ValueError):
+        currency.convert(1, "XXX", "USD")
+
+
+def test_calendar_spread_per_leg_expiry():
+    mk = markets.make("us")
+    legs = strategy.build_preset("call_calendar", 100, 30, 0.04, 0.25, mk)
+    assert legs[0].days is None and legs[1].days == 60
+    assert strategy.first_expiry(legs, 30) == 30 and strategy.multi_expiry(legs, 30)
+    # در سررسید نزدیک، پایهٔ دور با مدل ارزش‌گذاری می‌شود
+    s_ = 100.0
+    near = strategy.leg_pnl_expiry(legs[0], s_, mk)
+    far_val = mk.price("call", s_, legs[1].strike, 30, 0.04, 0.25)
+    far = (far_val - legs[1].price) * legs[1].units - strategy.open_fee(legs[1], mk)
+    assert strategy.pnl_first_expiry(legs, s_, 30, 0.04, 0.25, mk) == pytest.approx(near + far, rel=1e-9)
+    s = strategy.summarize(legs, 100, 30, 0.04, 0.25, mk)
+    # کلندر: زیان محدود به پرداختی خالص، سود بیشینه نزدیک قیمت اعمال
+    assert s.max_profit is not None and s.max_profit > 0 and s.max_loss < 0
+    assert len(s.breakevens) == 2 and s.breakevens[0] < 100 < s.breakevens[1]
+    m = strategy.pnl_matrix(legs, 100, 30, 0.04, 0.25, mk)
+    assert m.days_left[0] == 30 and m.days_left[-1] == 0
+    # نوسان جدا برای هر پایه
+    legs[1].vol = 0.35
+    assert strategy.pnl_first_expiry(legs, 100, 30, 0.04, 0.25, mk) > near + far
+
+
+def test_what_if_elapsed_and_vol_shift():
+    mk = markets.make("eurex", product="oesx")
+    legs = [strategy.Leg("call", "long", 5800, 110, 1, 10)]
+    v0 = strategy.value_at(legs, 5800, 0, 30, 0.02, 0.16, mk)
+    v10 = strategy.value_at(legs, 5800, 10, 30, 0.02, 0.16, mk)
+    vup = strategy.value_at(legs, 5800, 0, 30, 0.02, 0.16, mk, vol_shift=0.05)
+    assert v10 < v0 < vup
+    # پس از ۳۰ روز همان سود و زیان سررسید است
+    assert strategy.value_at(legs, 5900, 30, 30, 0.02, 0.16, mk) == pytest.approx(
+        strategy.leg_pnl_expiry(legs[0], 5900, mk))
+    c = strategy.curve(legs, 5000, 6500, n=11, today=True, days=30, r=0.02, vol=0.16, market=mk,
+                       elapsed=10, vol_shift=0.05)
+    assert c[5][1] == pytest.approx(strategy.value_at(legs, 5750, 10, 30, 0.02, 0.16, mk, vol_shift=0.05))
+
+
+def test_position_greeks_table():
+    mk = markets.make("us")
+    legs = strategy.build_preset("bull_call_spread", 100, 30, 0.04, 0.25, mk)
+    rows = strategy.greeks_table(legs, 100, 30, 0.04, 0.25, mk)
+    assert len(rows) == 5 and rows[0].price > rows[-1].price
+    assert all(r.delta > 0 for r in rows)
+    mid = rows[2]
+    s = strategy.summarize(legs, 100, 30, 0.04, 0.25, mk)
+    assert mid.delta == pytest.approx(s.delta, rel=0.05)
+
+
+def test_saved_strategies(tmp_path):
+    j = Journal(tmp_path / "j.db")
+    data = {"legs": [{"kind": "call", "side": "long", "strike": 100, "price": 2.5, "qty": 1, "size": 100,
+                      "days": 60, "vol": None}], "spot": 100, "days": 30}
+    sid = j.save_strategy("کلندر من", "us", "stock", data)
+    assert j.load_strategy(sid) == data
+    j.save_strategy("کلندر من", "us", "stock", {**data, "spot": 101})   # جایگزینی با همان نام
+    rows = j.strategies("us")
+    assert len(rows) == 1 and j.load_strategy(rows[0]["id"])["spot"] == 101
+    j.save_strategy("index", "eurex", "oesx", data)
+    assert len(j.strategies("eurex", "oesx")) == 1 and j.strategies("eurex", "stock") == []
+    j.delete_strategy(rows[0]["id"])
+    assert j.strategies("us") == []
+    with pytest.raises(ValueError):
+        j.save_strategy("  ", "us", "stock", data)
+
+
+def test_csv_round_trip(tmp_path):
+    j = Journal(tmp_path / "a.db")
+    d = dt.date(2026, 12, 20)
+    j.add(Trade(d, "ضهرم1043", "call", "buy", qty=5, price=26000, strike=120000, expiry=dt.date(2027, 1, 20),
+                note="یادداشت، با ویرگول"))
+    j.add(Trade(d, "OESX C5800", "call", "sell", qty=2, price=110.5, size=10, strike=5800, market="eurex",
+                product="oesx"))
+    j.add(Trade(d, "BTC-C", "put", "buy", qty=0.5, price=3000, size=1, market="crypto", spot=100_000, fee=1.25))
+    path = tmp_path / "t.csv"
+    j.export_csv(path)
+    k = Journal(tmp_path / "b.db")
+    added, bad = k.import_csv(path)
+    assert added == 3 and bad == []
+    cols = [c for c in Journal.CSV_FIELDS]
+    a = [[r[c] for c in cols] for r in j.trades()]
+    b = [[r[c] for c in cols] for r in k.trades()]
+    assert a == b
+    # ردیف نامعتبر رد می‌شود، بقیه وارد می‌شوند
+    path.write_text("date,symbol,kind,side,qty,price,market\n2026-12-01,X,call,buy,1,5,us\n"
+                    "bad,Y,call,buy,1,5,us\n2026-12-02,Z,swap,buy,1,5,us\n", encoding="utf-8")
+    added, bad = k.import_csv(path)
+    assert added == 1 and bad == [3, 4]
+    with pytest.raises(ValueError):
+        path.write_text("a,b\n1,2\n", encoding="utf-8")
+        k.import_csv(path)
+
+
+def test_journal_migration_v1_adds_product(tmp_path):
+    import sqlite3
+    path = tmp_path / "v1.db"
+    j = Journal(path)
+    j.add(Trade(dt.date(2026, 12, 1), "X", "call", "buy", qty=1, price=10, size=100, market="us"))
+    j.db.execute("PRAGMA user_version = 1")
+    j.db.commit()
+    j.close()
+    db = sqlite3.connect(path)
+    db.executescript("""CREATE TABLE t2 AS SELECT id, date, symbol, underlying, kind, side, action, strike, expiry,
+        qty, size, price, fee, market, note, exchange, spot FROM trades; DROP TABLE trades;
+        ALTER TABLE t2 RENAME TO trades; DROP TABLE strategies; DROP TABLE iv_log;""")
+    db.commit()
+    db.close()
+    j = Journal(path)
+    assert j.trades()[0]["product"] == "" and j.strategies("us") == []
+    assert j.db.execute("PRAGMA user_version").fetchone()[0] == 2
+    j.add(Trade(dt.date(2026, 12, 2), "Y", "call", "buy", qty=1, price=100, size=65, market="nse", product="nifty"))
+    assert j.trades("nse")[0]["fee"] > 20
+
+
+def test_iv_rank_percentile_and_log(tmp_path):
+    assert tools.iv_rank(30, 20, 40) == pytest.approx(50)
+    assert tools.iv_rank(50, 20, 40) == 100 and tools.iv_rank(10, 20, 40) == 0
+    assert tools.iv_rank(30, 40, 40) is None
+    assert tools.iv_percentile(30, [10, 20, 30, 40]) == pytest.approx(50)
+    assert tools.premium_hint(80) == "rich" and tools.premium_hint(10) == "cheap"
+    assert tools.premium_hint(40) == "normal" and tools.premium_hint(None) is None
+    j = Journal(tmp_path / "iv.db")
+    today = dt.date.today()
+    for i, v in enumerate([20, 25, 30, 35]):
+        j.log_iv("SAP", today - dt.timedelta(days=i), v)
+    j.log_iv("SAP", today, 22)     # همان روز جایگزین می‌شود
+    j.log_iv("SAP", today - dt.timedelta(days=400), 99)   # بیرون از ۵۲ هفته
+    hist = [r["iv"] for r in j.iv_history("SAP")]
+    assert sorted(hist) == [22, 25, 30, 35] and j.iv_symbols() == ["SAP"]
+    with pytest.raises(ValueError):
+        j.log_iv("SAP", today, 0)
+
+
+def test_hist_vol_parsing():
+    txt = "۱۰۰٫۵\n101,  99.5؛ 102\t1,250.5 abc"
+    assert tools.parse_prices(txt) == [100.5, 101, 99.5, 102, 1250.5]
+    assert tools.parse_prices("۱۲٬۳۴۵ ۱۲٬۴۰۰") == [12345, 12400]
+    prices = [100 * math.exp(0.01 * (i % 2 * 2 - 1) * (i > 0)) for i in range(11)]
+    hv = tools.hist_vol(prices, 252)
+    rets = [math.log(b / a) for a, b in zip(prices, prices[1:])]
+    m = sum(rets) / len(rets)
+    sd = math.sqrt(sum((x - m) ** 2 for x in rets) / (len(rets) - 1))
+    assert hv == pytest.approx(sd * math.sqrt(252))
+    assert tools.hist_vol(prices, 365) == pytest.approx(sd * math.sqrt(365))
+    assert tools.hist_vol([100, 101]) is None
+
+
+def test_position_sizing():
+    s = tools.position_size(100_000, 2, -450)
+    assert s.budget == 2000 and s.sets == 4 and s.used == pytest.approx(1800)
+    assert s.used_pct == pytest.approx(1.8)
+    assert tools.position_size(100_000, 2, None) is None
+    assert tools.position_size(1000, 1, -50).sets == 0
+
+
+def test_probabilities():
+    pb = tools.prob_beyond(100, 110, 30, 0.3)
+    assert 0 < pb < 0.5 and tools.prob_touch(100, 110, 30, 0.3) == pytest.approx(2 * pb)
+    assert tools.prob_beyond(100, 90, 30, 0.3) < 0.5
+    assert tools.prob_touch(100, 100.01, 30, 0.3) > 0.9
+    between = tools.prob_between(100, 90, 110, 30, 0.3)
+    assert between == pytest.approx(1 - tools.prob_beyond(100, 110, 30, 0.3) - tools.prob_beyond(100, 90, 30, 0.3))
+    assert tools.prob_between(100, 110, 90, 30, 0.3) == pytest.approx(between)
+
+
+def test_put_call_parity_tool():
+    s, k, d, r, q = 100, 95, 60, 0.04, 0.01
+    c = pricing.bs_price("call", s, k, d, r, 0.3, q)
+    p = pricing.bs_price("put", s, k, d, r, 0.3, q)
+    res = tools.parity(c, p, s, k, d, r, q)
+    assert res.gap == pytest.approx(0, abs=1e-9)
+    assert res.synth_call == pytest.approx(c) and res.synth_put == pytest.approx(p)
+    res = tools.parity(c + 0.5, p, s, k, d, r, q)
+    assert res.gap == pytest.approx(0.5)
+
+
+def test_early_exercise_check():
+    # کال عمیقاً در سود با سود نقدی بزرگ پیش از سررسید: اعمال به‌صرفه است
+    e = tools.early_exercise_call(150, 100, 30, 5, 3.0, 0.03, 0.2)
+    assert e.exercise and e.exercise_value == 50
+    # کال نزدیک پول با سود کوچک: نگه داشتن بهتر است
+    e = tools.early_exercise_call(100, 100, 60, 10, 0.2, 0.03, 0.3)
+    assert not e.exercise and e.time_value_left > e.dividend
+
+
+def test_roll_calculator():
+    # کال فروخته: پرمیوم اول ۲، بستن به ۳، باز کردن کال بالاتر به ۲٫۵
+    r = tools.roll("call", "short", 1, 100, close_price=3.0, new_strike=110, new_price=2.5, original=2.0, fees=1.36)
+    assert r.close_cash == pytest.approx(-300) and r.open_cash == pytest.approx(250)
+    assert r.net == pytest.approx(-51.36)
+    assert r.total_premium == pytest.approx((200 - 300 + 250 - 1.36) / 100)
+    assert r.breakeven == pytest.approx(110 + r.total_premium)
+    p = tools.roll("put", "long", 2, 100, close_price=1.0, new_strike=90, new_price=1.5, original=2.0)
+    assert p.net == pytest.approx(200 - 300)
+    assert p.breakeven == pytest.approx(90 - (2.0 - 1.0 + 1.5))

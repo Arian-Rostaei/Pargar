@@ -14,7 +14,7 @@ from pathlib import Path
 from . import fees as F
 from . import markets as MK
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trades (
@@ -34,9 +34,26 @@ CREATE TABLE IF NOT EXISTS trades (
     market TEXT NOT NULL DEFAULT 'tse',   -- tse / us / crypto
     note TEXT DEFAULT '',
     exchange TEXT NOT NULL DEFAULT 'tse', -- بورس تهران: tse / ifb
-    spot REAL NOT NULL DEFAULT 0          -- قیمت پایه هنگام معامله (اختیاری)
+    spot REAL NOT NULL DEFAULT 0,         -- قیمت پایه هنگام معامله (اختیاری)
+    product TEXT NOT NULL DEFAULT ''      -- محصول بازار (stock، oesx، nifty، ...)؛ خالی = پیش‌فرض
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS strategies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    market TEXT NOT NULL,
+    product TEXT NOT NULL DEFAULT '',
+    created TEXT NOT NULL,
+    data TEXT NOT NULL,                   -- JSON: پایه‌ها و پارامترها
+    UNIQUE (name, market, product)
+);
+CREATE TABLE IF NOT EXISTS iv_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol TEXT NOT NULL,
+    date TEXT NOT NULL,                   -- YYYY-MM-DD
+    iv REAL NOT NULL,                     -- درصد سالانه
+    UNIQUE (symbol, date)
+);
 """
 
 
@@ -65,6 +82,7 @@ class Trade:
     exchange: str = "tse"        # برای بورس تهران: tse / ifb
     spot: float = 0.0            # قیمت پایه هنگام معامله (مبنای کارمزد رمزارز)
     action: str = "trade"
+    product: str = ""            # محصول بازار؛ خالی = پیش‌فرض بازار
     underlying: str = ""
     note: str = ""
     fee: float | None = None   # None = خودکار
@@ -87,7 +105,8 @@ class Position:
 
 class Journal:
     def __init__(self, path: str | Path | None = None, fee_settings: F.FeeSettings = F.DEFAULT,
-                 us_fees: MK.USFees | None = None, crypto_fees: MK.CryptoFees | None = None):
+                 us_fees: MK.USFees | None = None, crypto_fees: MK.CryptoFees | None = None,
+                 gen_fees: dict | None = None):
         self.path = str(path or default_path())
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
@@ -96,6 +115,7 @@ class Journal:
         self.fs = fee_settings
         self.us_fees = us_fees or MK.USFees()
         self.crypto_fees = crypto_fees or MK.CryptoFees()
+        self.gen_fees = gen_fees if gen_fees is not None else {}
 
     def _migrate(self):
         """نسخهٔ ۰ (پیش از ۰٫۳): ستون market همان tse/ifb بود.
@@ -113,13 +133,20 @@ class Journal:
             if "spot" not in cols:
                 self.db.execute("ALTER TABLE trades ADD COLUMN spot REAL NOT NULL DEFAULT 0")
             self.db.execute("UPDATE trades SET market = 'tse' WHERE market NOT IN ('tse', 'us', 'crypto')")
+        if has and ver < 2:
+            # نسخهٔ ۰٫۴: ستون محصول برای بازارهای جهانی
+            cols = {r["name"] for r in self.db.execute("PRAGMA table_info(trades)")}
+            if "product" not in cols:
+                self.db.execute("ALTER TABLE trades ADD COLUMN product TEXT NOT NULL DEFAULT ''")
         self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self.db.commit()
 
     def market_for(self, t) -> MK.Market:
         g = (lambda k: t[k]) if isinstance(t, sqlite3.Row) else (lambda k: getattr(t, k))
-        return MK.Market(g("market"), exchange=g("exchange"), fs=self.fs, us=self.us_fees,
-                         crypto=self.crypto_fees, spot=g("spot") or 0.0)
+        key = g("market")
+        return MK.Market(key, exchange=g("exchange"), fs=self.fs, us=self.us_fees,
+                         crypto=self.crypto_fees, spot=g("spot") or 0.0, product=g("product") or "",
+                         gen=self.gen_fees.get(key))
 
     def close(self):
         self.db.close()
@@ -150,6 +177,8 @@ class Journal:
     def add(self, t: Trade) -> int:
         if t.market not in MK.KEYS:
             raise ValueError("bad market")
+        if t.product and t.product not in MK.PRODUCTS[t.market]:
+            raise ValueError("bad product")
         min_qty = MK.make(t.market).min_qty
         if t.qty < min_qty - 1e-12 or t.size <= 0 or t.price < 0:
             raise ValueError("bad quantity, size or price")
@@ -158,11 +187,11 @@ class Journal:
         fee = self.auto_fee(t) if t.fee is None else t.fee
         cur = self.db.execute(
             "INSERT INTO trades (date, symbol, underlying, kind, side, action, strike, expiry,"
-            " qty, size, price, fee, market, note, exchange, spot)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " qty, size, price, fee, market, note, exchange, spot, product)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (t.date.isoformat(), t.symbol.strip(), t.underlying, t.kind, t.side, t.action,
              t.strike, t.expiry.isoformat() if t.expiry else "", t.qty, t.size, t.price,
-             fee, t.market, t.note, t.exchange, t.spot))
+             fee, t.market, t.note, t.exchange, t.spot, t.product))
         self.db.commit()
         return cur.lastrowid
 
@@ -231,3 +260,91 @@ class Journal:
                 w.writerow(rows[0].keys())
                 for r in rows:
                     w.writerow(list(r))
+
+    # --- ورود CSV (همان قالب خروجی)
+    CSV_FIELDS = ("date", "symbol", "underlying", "kind", "side", "action", "strike", "expiry", "qty",
+                  "size", "price", "fee", "market", "note", "exchange", "spot", "product")
+
+    def import_csv(self, path: str | Path) -> tuple[int, list[int]]:
+        """معاملات را از CSV (با سرستون‌های خروجی) اضافه می‌کند.
+        خروجی: (تعداد ردیف‌های افزوده، شمارهٔ ردیف‌های ردشده). همه یا هیچ نیست؛ ردیف بد رد می‌شود."""
+        import csv
+        added, bad = 0, []
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            rd = csv.DictReader(f)
+            if not rd.fieldnames or not {"date", "symbol", "kind", "side", "qty", "price"} <= set(rd.fieldnames):
+                raise ValueError("missing columns")
+            for i, row in enumerate(rd, start=2):
+                try:
+                    g = lambda k, d="": (row.get(k) or d).strip()  # noqa: E731
+                    exp = g("expiry")
+                    fee = g("fee")
+                    tr = Trade(
+                        date=dt.date.fromisoformat(g("date")), symbol=g("symbol"),
+                        kind=g("kind"), side=g("side"), qty=float(g("qty")), price=float(g("price")),
+                        size=float(g("size", "1000")), strike=float(g("strike", "0")),
+                        expiry=dt.date.fromisoformat(exp) if exp else None,
+                        market=g("market", "tse"), exchange=g("exchange", "tse"),
+                        spot=float(g("spot", "0")), action=g("action", "trade"),
+                        underlying=g("underlying"), note=g("note"),
+                        fee=float(fee) if fee else None, product=g("product"))
+                    if tr.kind not in ("call", "put") or tr.side not in ("buy", "sell") \
+                            or tr.action not in ("trade", "expire", "exercise"):
+                        raise ValueError
+                    self.add(tr)
+                    added += 1
+                except (ValueError, TypeError, KeyError):
+                    bad.append(i)
+        return added, bad
+
+    # --- استراتژی‌های ذخیره‌شده
+    def save_strategy(self, name: str, market: str, product: str, data: dict) -> int:
+        import json
+        name = name.strip()
+        if not name:
+            raise ValueError("missing name")
+        cur = self.db.execute(
+            "INSERT INTO strategies (name, market, product, created, data) VALUES (?,?,?,?,?)"
+            " ON CONFLICT(name, market, product) DO UPDATE SET data=excluded.data, created=excluded.created",
+            (name, market, product, dt.datetime.now().isoformat(timespec="seconds"),
+             json.dumps(data, ensure_ascii=False)))
+        self.db.commit()
+        return cur.lastrowid
+
+    def strategies(self, market: str, product: str | None = None) -> list[sqlite3.Row]:
+        if product is None:
+            return self.db.execute("SELECT * FROM strategies WHERE market=? ORDER BY name",
+                                   (market,)).fetchall()
+        return self.db.execute("SELECT * FROM strategies WHERE market=? AND product=? ORDER BY name",
+                               (market, product)).fetchall()
+
+    def load_strategy(self, sid: int) -> dict | None:
+        import json
+        r = self.db.execute("SELECT data FROM strategies WHERE id=?", (sid,)).fetchone()
+        return json.loads(r["data"]) if r else None
+
+    def delete_strategy(self, sid: int):
+        self.db.execute("DELETE FROM strategies WHERE id=?", (sid,))
+        self.db.commit()
+
+    # --- دفتر نوسان ضمنی (برای صدک)
+    def log_iv(self, symbol: str, date: dt.date, iv: float):
+        symbol = symbol.strip()
+        if not symbol or iv <= 0:
+            raise ValueError("bad iv entry")
+        self.db.execute("INSERT INTO iv_log (symbol, date, iv) VALUES (?,?,?)"
+                        " ON CONFLICT(symbol, date) DO UPDATE SET iv=excluded.iv",
+                        (symbol, date.isoformat(), iv))
+        self.db.commit()
+
+    def iv_history(self, symbol: str, since: dt.date | None = None) -> list[sqlite3.Row]:
+        since = since or (dt.date.today() - dt.timedelta(days=365))
+        return self.db.execute("SELECT * FROM iv_log WHERE symbol=? AND date>=? ORDER BY date",
+                               (symbol.strip(), since.isoformat())).fetchall()
+
+    def iv_symbols(self) -> list[str]:
+        return [r[0] for r in self.db.execute("SELECT DISTINCT symbol FROM iv_log ORDER BY symbol")]
+
+    def delete_iv(self, iv_id: int):
+        self.db.execute("DELETE FROM iv_log WHERE id=?", (iv_id,))
+        self.db.commit()
