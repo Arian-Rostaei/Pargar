@@ -39,11 +39,15 @@ def inner_ticks(lo: float, hi: float, target: int = 4) -> list[float]:
     """درجه‌های گرد درون بازهٔ [lo, hi] (برای محور قیمت که مرزهایش ثابت‌اند)."""
     if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo < 1e-12:
         return [lo]
-    step = nice_step(hi - lo, target)
-    first = math.ceil(lo / step - 1e-9) * step
-    out = []
-    v = first
-    while v <= hi + step * 1e-9:
-        out.append(round(v / step) * step)
-        v += step
+    out: list[float] = []
+    for tgt in range(max(target, 2), max(target, 2) + 6):
+        step = nice_step(hi - lo, tgt)
+        first = math.ceil(lo / step - 1e-9) * step
+        out = []
+        v = first
+        while v <= hi + step * 1e-9:
+            out.append(round(v / step) * step)
+            v += step
+        if len(out) >= 3:        # دست‌کم سه درجه روی محور
+            break
     return out

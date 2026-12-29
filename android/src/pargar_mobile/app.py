@@ -28,6 +28,7 @@ from .chart import PayoffChart
 FONT = "Vazirmatn"
 PAGES = ("calc", "strategy", "margin", "fees", "journal")
 RES = Path(__file__).parent / "resources"
+PT = 1.4        # پوینت فونت Toga به dp (۴/۳) با ۵٪ حاشیهٔ امن برای شکستن متن
 
 
 def debouncer(fn, delay_ms: int = DELAY_MS) -> Debouncer:
@@ -115,8 +116,8 @@ class UI:
     def set_text(self, lbl: toga.Label, text: str):
         w = getattr(lbl, "_wrap", None)
         if w is not None and text:
-            # اندازهٔ فونت Toga به پوینت است (۱pt ≈ ۱٫۰۵dp در عمل، با کمی حاشیهٔ امن)
-            text = L.wrap_text(text, (self.content_w - w[0]) / 1.12, w[1])
+            # اندازهٔ فونت Toga به پوینت است: ۱pt = ۴/۳ dp؛ با ۵٪ حاشیهٔ امن
+            text = L.wrap_text(text, self.content_w - w[0], w[1] * PT)
         if lbl.text != text:
             lbl.text = text
 
@@ -261,7 +262,7 @@ class Results:
                 val = ui.label(v, size=14, bold=True, align=ui.end, flex=1, wrap=None)
                 self._values.append(val)
                 # جای مقدار (پررنگ) کنار عنوان؛ عنوان بلند در چند سطر می‌شکند
-                room = max(L.text_width(v, 15) + 14, 120)
+                room = max(L.text_width(v, 14 * PT * 1.08) + 14, 120)
                 self.box.add(ui.row([ui.label(k, size=14, flex=1, wrap=room,
                                               margin=(0, 6, 0, 0) if not ui.rtl else (0, 0, 0, 6)),
                                      val], margin=(5, 0), align_items="start"))
@@ -741,6 +742,7 @@ class PargarApp(toga.App):
         """نمونه: «lang=fa;market=eurex;ccy=IRR;page=strategy;preset=long_straddle;rate=EUR/IRR:1350000»"""
         self.demo_preset = None
         self.demo_focus = None
+        self.demo_bench = None
         if not spec:
             return
         kv = dict(p.split("=", 1) for p in spec.split(";") if "=" in p)
@@ -764,6 +766,7 @@ class PargarApp(toga.App):
             self.page_name = kv["page"]
         self.demo_preset = kv.get("preset")
         self.demo_focus = kv.get("focus")
+        self.demo_bench = kv.get("bench")
         if kv.get("whatif"):
             self.demo_whatif = [float(x) for x in kv["whatif"].split(",")]
 
@@ -816,11 +819,49 @@ class PargarApp(toga.App):
         self.tab_order = order
         self.tabs.current_tab = order.index(self.page_name)
         self.main_window.content = ui.col([self.header(), self.tabs], flex=1)
-        if self.demo_focus:
+        if self.demo_bench:
+            field, text = self.demo_bench.split(":") if ":" in self.demo_bench else ("spot", self.demo_bench)
+            self.demo_bench = None
+            self.loop.create_task(self._bench(field, text))
+        elif self.demo_focus:
             self.loop.call_later(2.5, self._focus, self.demo_focus)
             self.demo_focus = None
         else:
             self.loop.call_later(1.0, _ready)
+
+    async def _bench(self, field: str, text: str):
+        """سنجش تأخیر تایپ (فقط برای CI): عدد را کلید به کلید با فاصلهٔ ۸۰ میلی‌ثانیه در خانه
+        می‌نویسد و زمان هر کلید و هر محاسبه را در logcat گزارش می‌کند."""
+        import time
+        await asyncio.sleep(2.0)
+        page = self.pages.get(self.page_name)
+        try:
+            inp = page.form.inputs[field]
+            orig = page.recalc
+            times = []
+
+            def timed():
+                t0 = time.perf_counter()
+                orig()
+                times.append((time.perf_counter() - t0) * 1000)
+            page.recalc = timed
+            inp.value = ""
+            await asyncio.sleep(0.6)
+            times.clear()
+            keys = []
+            for i in range(1, len(text) + 1):
+                t0 = time.perf_counter()
+                inp.value = text[:i]
+                keys.append((time.perf_counter() - t0) * 1000)
+                await asyncio.sleep(0.08)
+            await asyncio.sleep(0.8)
+            page.recalc = orig
+            print(f"PARGAR_BENCH page={self.page_name} market={self.st.market_key} keys={len(keys)} "
+                  f"key_ms_avg={sum(keys) / len(keys):.1f} key_ms_max={max(keys):.1f} "
+                  f"recalcs={len(times)} recalc_ms={max(times) if times else 0:.1f}", flush=True)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        _ready()
 
     @staticmethod
     def _tab_icon(name):
