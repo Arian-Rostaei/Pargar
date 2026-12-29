@@ -276,7 +276,7 @@ class StrategyPage(Gtk.Box):
         mk_size = self.app_state.market().default_size
         leg = self.legs[idx] if idx is not None else Leg("call", "long", float(dfl["strike"]),
                                                          float(dfl["price"]), 1, mk_size)
-        dlg = Adw.AlertDialog(heading=t("leg.edit") if idx is not None else t("leg.new"))
+        dlg = Adw.AlertDialog(heading=t("leg.edit") if idx is not None else t("leg.new"), body=t("leg.blank_note"))
         grp = Adw.PreferencesGroup()
         kind = choice_row(t("field.kind"), leg_kinds(self.v), selected=LEG_KIND_KEYS.index(leg.kind))
         side = choice_row(t("leg.direction"), [t("side.long"), t("side.short")],

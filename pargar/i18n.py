@@ -275,7 +275,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "fees.cap_underlying": {"fa": "۰٫۰۳٪ قیمت پایه", "en": "0.03% of underlying"},
     "fees.otm_no_fee": {"fa": "بی‌ارزش منقضی می‌شود؛ کارمزدی ندارد", "en": "Expires worthless; no fee"},
     "fees.total_settled": {"fa": "جمع با تسویه", "en": "Total with settlement"},
-    "fees.breakeven": {"fa": "نقطهٔ سربه‌سر هر سهم", "en": "Breakeven per unit"},
+    "fees.breakeven": {"fa": "نقطهٔ سربه‌سر", "en": "Breakeven"},
     "settings.title": {"fa": "تنظیمات", "en": "Settings"},
     "settings.desc": {"fa": "نرخ دلار برای تبدیل مبالغ و کارمزدهای قابل تغییر؛ ذخیره می‌شوند",
                       "en": "Dollar rate for converting amounts, and editable fees; saved automatically"},
@@ -314,9 +314,9 @@ STRINGS.update(_per_market("kind.underlying_", {
     "tse": "سهم", "us": "سهم", "crypto": "کوین (نقدی)"}, {
     "tse": "stock", "us": "stock", "crypto": "spot coin"}))
 STRINGS.update(_per_market("leg.price_", {
-    "tse": "پرمیوم یا قیمت سهم (هر سهم)", "us": "پرمیوم یا قیمت سهم (هر سهم)",
+    "tse": "پرمیوم یا قیمت سهم", "us": "پرمیوم یا قیمت سهم",
     "crypto": "پرمیوم یا قیمت کوین (دلار)"}, {
-    "tse": "Premium or stock price (per share)", "us": "Premium or stock price (per share)",
+    "tse": "Premium or stock price", "us": "Premium or stock price",
     "crypto": "Premium or coin price (USD)"}))
 STRINGS.update(_per_market("leg.stock_sub_", {
     "tse": "{units} سهم به قیمت {price}", "us": "{units} سهم به قیمت {price}",
@@ -420,8 +420,8 @@ _V = {
     "field.size_": (("اندازهٔ قرارداد (سهم)", "ضریب (پول برای هر واحد شاخص)"),
                     ("Contract size (shares)", "Multiplier (money per index point)")),
     "kind.underlying_": (("سهم", "آتی یا پوشش شاخص"), ("stock", "futures / index hedge")),
-    "leg.price_": (("پرمیوم یا قیمت سهم (هر سهم)", "پرمیوم یا قیمت پوشش (واحد شاخص)"),
-                   ("Premium or stock price (per share)", "Premium or hedge price (index points)")),
+    "leg.price_": (("پرمیوم یا قیمت سهم", "پرمیوم یا قیمت پوشش"),
+                   ("Premium or stock price", "Premium or hedge price")),
     "leg.stock_sub_": (("{units} سهم به قیمت {price}", "{units} واحد شاخص به قیمت {price}"),
                        ("{units} shares at {price}", "{units} index units at {price}")),
     "calc.breakeven_desc_": (("با کمیسیون، کارمزد بورس و هزینه‌های تحویل فیزیکی",
@@ -471,8 +471,10 @@ STRINGS.update({
     "common.reset": {"fa": "بازنشانی", "en": "Reset"},
     "common.default_blank": {"fa": "خالی = پیش‌فرض", "en": "blank = default"},
     # --- پایه‌ها با سررسید و نوسان جدا
-    "leg.days": {"fa": "روز تا سررسید این پایه (خالی = همان استراتژی)", "en": "Days to expiry for this leg (blank = strategy)"},
-    "leg.vol": {"fa": "نوسان این پایه ٪ (خالی = همان استراتژی)", "en": "Volatility of this leg % (blank = strategy)"},
+    "leg.days": {"fa": "روز تا سررسید این پایه", "en": "Days to expiry (this leg)"},
+    "leg.vol": {"fa": "نوسان این پایه (٪)", "en": "Volatility % (this leg)"},
+    "leg.blank_note": {"fa": "روز و نوسان خالی یعنی همان عدد استراتژی؛ برای اسپرد تقویمی پر کنید.",
+                       "en": "Leave days and volatility blank to use the strategy's values; fill them for calendar spreads."},
     "leg.extra": {"fa": "{days} روز، نوسان {vol}", "en": "{days} d · IV {vol}"},
     "leg.extra_days": {"fa": "{days} روز", "en": "{days} d"},
     "leg.extra_vol": {"fa": "نوسان {vol}", "en": "IV {vol}"},
@@ -543,7 +545,7 @@ STRINGS.update({
     "fees.gen_ex_cash": {"fa": "مالیات یا هزینهٔ تسویهٔ نقدی", "en": "Cash settlement tax or cost"},
     "fees.gen_ex_phys": {"fa": "کارمزد اعمال و هزینه‌های تحویل سهم", "en": "Exercise fee and share delivery costs"},
     "fees.gen_detail": {"fa": "اجزای کارمزد", "en": "Fee breakdown"},
-    "fees.exch_only": {"fa": "کارمزد بورس و پایاپای", "en": "Exchange and clearing fee"},
+    "fees.exch_only": {"fa": "سهم بورس، پایاپای و ناظر از کارمزد معامله", "en": "Of which exchange, clearing and regulator fees"},
     "fees.taxes": {"fa": "مالیات‌ها", "en": "Taxes"},
     "fees.commission_part": {"fa": "کمیسیون کارگزار", "en": "Broker commission"},
     "settings.rates": {"fa": "نرخ ارزها (۱ واحد = چند دلار)", "en": "Exchange rates (1 unit = X USD)"},

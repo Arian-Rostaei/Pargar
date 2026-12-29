@@ -207,7 +207,7 @@ def pnum(text: str) -> float:
 def num_text(x: float) -> str:
     """عدد برای پر کردن خانهٔ ورودی (بدون جداکننده)."""
     s = f"{x:.6f}".rstrip("0").rstrip(".") if abs(x - round(x)) > 1e-9 else str(int(round(x)))
-    return digits(s)
+    return digits(s.replace(".", "٫") if is_fa() else s)
 
 
 def bidi(text: str) -> str:

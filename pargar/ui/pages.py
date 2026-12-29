@@ -13,7 +13,7 @@ from ..core import currency, fees, margin, strategy  # noqa: E402
 from ..core import markets as MK  # noqa: E402
 from ..core.pricing import intrinsic  # noqa: E402
 from ..i18n import t  # noqa: E402
-from .common import (CTX, ccy_name, choice_row, fmoney, fnum, fpct, num_row,  # noqa: E402
+from .common import (CTX, ccy_name, choice_row, fmoney, fnum, fpct, fprice, num_row,  # noqa: E402
                      num_text, out_row, parse_date, read, switch_row, text_row, to_display, variant)
 
 KIND_KEYS = ["call", "put"]
@@ -570,7 +570,8 @@ class FeesPage(Adw.PreferencesPage):
         elif self.generic:
             settle_s = s if mk.cash_settled else k
             total_ex = mk.expiry_cost(kind, side, k, size, qty, settle_s)
-            exch = mk.gen.exch_fee.get(mk.product, 0.0) * qty * mk.fee_scale
+            exch = (mk.gen.exch_fee.get(mk.product, 0.0) * qty * mk.fee_scale
+                    + (mk.gen.exch_pct + mk.gen.reg_pct) * p * size * qty)
             self.o_trade.value.set_label(fmoney(tf))
             if mk.cash_settled and intrinsic(kind, s, k) <= 0:
                 self.o_ex.value.set_label(t("fees.otm_no_fee"))
@@ -588,4 +589,7 @@ class FeesPage(Adw.PreferencesPage):
             self.o_tax.value.set_label(t("fees.cap_premium") if capped else t("fees.cap_underlying"))
             self.o_total.value.set_label(fmoney(tf + settle))
         be = strategy.single_leg_breakeven(kind, side, k, p, mk, size, qty)
-        self.o_be.value.set_label("—" if be is None else fmoney(be, convert=False))
+        if be is None:
+            self.o_be.value.set_label("—")
+        else:
+            self.o_be.value.set_label(fprice(be) if mk.index else fmoney(be, convert=False))
