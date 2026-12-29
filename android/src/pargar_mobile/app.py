@@ -262,7 +262,7 @@ class Results:
                 val = ui.label(v, size=14, bold=True, align=ui.end, flex=1, wrap=None)
                 self._values.append(val)
                 # جای مقدار (پررنگ) کنار عنوان؛ عنوان بلند در چند سطر می‌شکند
-                room = max(L.text_width(v, 14 * PT * 1.08) + 14, 120)
+                room = max(L.text_width(v, 14 * PT * 1.08) + 14, 90)
                 self.box.add(ui.row([ui.label(k, size=14, flex=1, wrap=room,
                                               margin=(0, 6, 0, 0) if not ui.rtl else (0, 0, 0, 6)),
                                      val], margin=(5, 0), align_items="start"))

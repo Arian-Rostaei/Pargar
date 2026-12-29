@@ -908,8 +908,10 @@ def text_width(text: str, font_size: float) -> float:
             w += 0.85
         elif ch.isupper() or ch.isdigit():
             w += 0.64
+        elif ch in "\u200c\u200d\u200e\u200f" or "\u064b" <= ch <= "\u065f" or ch == "\u0670":
+            continue      # نیم‌فاصله، نشانه‌های جهت و اعراب پهنا ندارند
         elif "\u0600" <= ch <= "\u06ff":
-            w += 0.55
+            w += 0.43     # حروف پیوستهٔ فارسی در وزیرمتن (اندازه‌گیری‌شده در عکس شبیه‌ساز)
         else:
             w += 0.54
     return w * font_size
