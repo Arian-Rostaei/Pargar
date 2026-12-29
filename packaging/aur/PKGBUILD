@@ -1,6 +1,6 @@
 # Maintainer: Arian Rostaei <Arian-Rostaei at users dot noreply dot github dot com>
 pkgname=pargar
-pkgver=0.4.1
+pkgver=0.4.2
 pkgrel=1
 pkgdesc="Offline options calculator and trade journal for Tehran, US, global and crypto options"
 arch=('any')
@@ -8,7 +8,7 @@ url="https://github.com/Arian-Rostaei/Pargar"
 license=('GPL-3.0-or-later')
 depends=('python' 'python-gobject' 'gtk4' 'libadwaita')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('bc930a35f01a87b598f79edfc5e058173cda770916773d84eda49eb61dc2d8f9')
+sha256sums=('6737fa7bd2171d2a5a180a7923264e24fc15f1dc26e576d99af123f8eeed2dce')
 
 package() {
   cd "Pargar-$pkgver"

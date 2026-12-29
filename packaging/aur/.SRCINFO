@@ -1,6 +1,6 @@
 pkgbase = pargar
 	pkgdesc = Offline options calculator and trade journal for Tehran, US, global and crypto options
-	pkgver = 0.4.1
+	pkgver = 0.4.2
 	pkgrel = 1
 	url = https://github.com/Arian-Rostaei/Pargar
 	arch = any
@@ -9,7 +9,7 @@ pkgbase = pargar
 	depends = python-gobject
 	depends = gtk4
 	depends = libadwaita
-	source = pargar-0.4.1.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v0.4.1.tar.gz
-	sha256sums = bc930a35f01a87b598f79edfc5e058173cda770916773d84eda49eb61dc2d8f9
+	source = pargar-0.4.2.tar.gz::https://github.com/Arian-Rostaei/Pargar/archive/refs/tags/v0.4.2.tar.gz
+	sha256sums = 6737fa7bd2171d2a5a180a7923264e24fc15f1dc26e576d99af123f8eeed2dce
 
 pkgname = pargar

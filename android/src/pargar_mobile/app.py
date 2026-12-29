@@ -28,7 +28,7 @@ from .chart import PayoffChart
 FONT = "Vazirmatn"
 PAGES = ("calc", "strategy", "margin", "fees", "journal")
 RES = Path(__file__).parent / "resources"
-PT = 1.4        # پوینت فونت Toga به dp (۴/۳) با ۵٪ حاشیهٔ امن برای شکستن متن
+PT = 4 / 3      # پوینت فونت Toga به dp؛ پهنای حروف در text_width کمی بیشتر از واقعی است
 
 
 def debouncer(fn, delay_ms: int = DELAY_MS) -> Debouncer:
@@ -116,7 +116,7 @@ class UI:
     def set_text(self, lbl: toga.Label, text: str):
         w = getattr(lbl, "_wrap", None)
         if w is not None and text:
-            # اندازهٔ فونت Toga به پوینت است: ۱pt = ۴/۳ dp؛ با ۵٪ حاشیهٔ امن
+            # اندازهٔ فونت Toga به پوینت است: ۱pt = ۴/۳ dp
             text = L.wrap_text(text, self.content_w - w[0], w[1] * PT)
         if lbl.text != text:
             lbl.text = text
@@ -262,7 +262,7 @@ class Results:
                 val = ui.label(v, size=14, bold=True, align=ui.end, flex=1, wrap=None)
                 self._values.append(val)
                 # جای مقدار (پررنگ) کنار عنوان؛ عنوان بلند در چند سطر می‌شکند
-                room = max(L.text_width(v, 14 * PT * 1.08) + 14, 90)
+                room = max(L.text_width(v, 14 * PT * 1.05) + 10, 80)
                 self.box.add(ui.row([ui.label(k, size=14, flex=1, wrap=room,
                                               margin=(0, 6, 0, 0) if not ui.rtl else (0, 0, 0, 6)),
                                      val], margin=(5, 0), align_items="start"))
