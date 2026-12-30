@@ -148,6 +148,11 @@ class Form:
         self.box = ui.col()
         for f in fields:
             self.box.add(self._build(f))
+        # «بعدی» در صفحه‌کلید به خانهٔ بعدی می‌رود، «تمام» صفحه‌کلید را می‌بندد (و محاسبه انجام می‌شود)
+        texts = [self.inputs[f.key] for f in fields if f.kind in ("num", "text", "rate") and f.visible]
+        for w in texts:
+            w.on_lose_focus = lambda _w: flush_all()
+        PF.chain_inputs(texts)
 
     def _build(self, f: L.Field) -> toga.Box:
         ui = self.ui
@@ -281,7 +286,7 @@ class Page:
         self._rate_later = debouncer(self._commit_rate)
         self._pending_rate = None
         self.box = self.ui.col(margin=(4, 14, 24, 14))
-        self.scroll = toga.ScrollContainer(content=self.box, horizontal=False, style=Pack(flex=1))
+        self.scroll = None      # ظرف لغزندهٔ زبانه (برنامه می‌گذارد)
 
     def schedule(self, *_):
         """هر کلید فقط زمان‌سنج را از نو شروع می‌کند؛ محاسبه ۲۵۰ میلی‌ثانیه پس از آخرین کلید."""
@@ -722,7 +727,14 @@ class PargarApp(toga.App):
         self.ui = UI(self)
         self.saved_legs = self._load_ui_state()
         self.page_name = "calc"
+        self.pages = {}
+        self._icons = {}
+        self._pending = 0
+        self._quiet = False
+        self._ime = False
+        self._prebuild_handle = None
         self.apply_demo(PF.launch_extra("pargar_demo"))
+        L.configure(self.st)
         self.main_window = toga.MainWindow(title=t("app.name"))
         PF.force_ltr_layout()
         self.lang_cmd = toga.Command(self.toggle_lang, text="EN", order=1)
@@ -730,8 +742,10 @@ class PargarApp(toga.App):
         self.commands.add(self.about_cmd)
         self.main_window.toolbar.add(self.lang_cmd)
         self.on_exit = self._on_exit
+        self._build_shell()
         self.rebuild()
         self.main_window.show()
+        self._install_keyboard()
 
     def _on_exit(self, *_):
         flush_all()
@@ -786,54 +800,140 @@ class PargarApp(toga.App):
         self.st.journal.set_setting("mobile_legs", json.dumps(self.saved_legs))
 
     # --- ساخت رابط
-    def rebuild(self):
-        import time
-        tp = [time.perf_counter()]
-        ph = []
-
-        def mark(name):
-            tp.append(time.perf_counter())
-            ph.append(f"{name}:{(tp[-1] - tp[-2]) * 1000:.0f}")
-        flush_all()     # تایپ نیمه‌کاره پیش از ساختن دوبارهٔ صفحه‌ها ذخیره شود
-        L.configure(self.st)
+    def _build_shell(self):
+        """سرصفحه، زبانه‌ها و پنج ظرف لغزنده فقط یک بار ساخته می‌شوند؛ با عوض کردن بازار،
+        واحد پول یا زبان فقط برچسب‌ها و صفحهٔ باز از نو ساخته می‌شود."""
         ui = self.ui
+        st = self.st
+        self.m_sel = toga.Selection(items=L.market_names(), style=ui.S(flex=1, font_size=14),
+                                    value=t("market." + st.market_key), on_change=self.on_market)
+        self.c_sel = toga.Selection(items=L.currency_names(), style=ui.S(width=104, font_size=14),
+                                    value=t("ccy_unit." + st.display_ccy), on_change=self.on_ccy)
+        self.p_sel = toga.Selection(items=L.product_names(st), style=ui.S(flex=1, font_size=14),
+                                    value=t("prod." + st.product), on_change=self.on_product)
+        self.top_row = ui.row([self.m_sel, self.c_sel])
+        self.p_row = ui.row([self.p_sel])
+        self._p_names = L.product_names(st)
+        if len(self._p_names) < 2:
+            self.p_row.style.display = "none"
+        self.header_box = ui.col([self.top_row, self.p_row], margin=(4, 10, 2, 10))
+        self.holders = [toga.ScrollContainer(horizontal=False, style=Pack(flex=1)) for _ in PAGES]
+        self.tab_order = self._order()
+        self.tabs = toga.OptionContainer(
+            content=[toga.OptionItem(t("page." + n), h, icon=self._tab_icon(n))
+                     for n, h in zip(self.tab_order, self.holders)],
+            on_select=self.on_tab, style=Pack(flex=1))
+        self.root = toga.Box(children=[self.header_box, self.tabs], style=Pack(direction=COLUMN, flex=1))
+        self._shell_lang = i18n.lang()
+        self.main_window.content = self.root
+
+    def _order(self):
+        order = list(PAGES)
+        if self.ui.rtl:
+            order.reverse()     # در فارسی نخستین زبانه سمت راست است
+        return order
+
+    def _sync_shell(self):
+        """برچسب‌ها و جهت سرصفحه و زبانه‌ها را با تنظیمات تازه هماهنگ می‌کند (بی‌ساختن دوباره)."""
+        ui = self.ui
+        st = self.st
+        self._quiet = True
+        try:
+            lang_changed = self._shell_lang != i18n.lang()
+            if lang_changed:
+                self._shell_lang = i18n.lang()
+                self.m_sel.items = L.market_names()
+                self.c_sel.items = L.currency_names()
+                d = RTL if ui.rtl else LTR
+                for w in (self.m_sel, self.c_sel, self.p_sel, self.top_row, self.p_row, self.header_box):
+                    w.style.text_direction = d
+                self.tab_order = self._order()
+                for item, n in zip(self.tabs.content, self.tab_order):
+                    item.text = t("page." + n)
+                    try:
+                        item.icon = self._tab_icon(n)
+                    except Exception:  # noqa: BLE001
+                        traceback.print_exc()
+            want = t("market." + st.market_key)
+            if self.m_sel.value != want:
+                self.m_sel.value = want
+            want = t("ccy_unit." + st.display_ccy)
+            if self.c_sel.value != want:
+                self.c_sel.value = want
+            names = L.product_names(st)
+            if names != self._p_names:
+                self._p_names = names
+                self.p_sel.items = names
+            want = t("prod." + st.product)
+            if self.p_sel.value != want:
+                self.p_sel.value = want
+            self.p_row.style.display = "pack" if len(names) > 1 else "none"
+        finally:
+            self._quiet = False
+
+    def build_page(self, name):
+        """صفحه را (اگر هنوز ساخته نشده) می‌سازد و در ظرف زبانه‌اش می‌گذارد."""
+        page = self.pages.get(name)
+        if page is not None:
+            return page
+        import time
+        t0 = time.perf_counter()
+        cls = {c.name: c for c in (CalcPage, StrategyPage, MarginPage, FeesPage, JournalPage)}[name]
+        try:
+            page = cls(self)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            page = Page(self)
+            page.box.add(self.ui.label(traceback.format_exc(limit=3), size=11))
+        holder = self.holders[self.tab_order.index(name)]
+        page.scroll = holder
+        self.pages[name] = page
+        holder.content = page.box
+        holder.vertical_position = 0
+        self._phase(f"{name}:{(time.perf_counter() - t0) * 1000:.0f}")
+        return page
+
+    def _phase(self, text):
+        self._phases = (getattr(self, "_phases", "") + "," + text).lstrip(",")
+
+    def rebuild(self):
+        """پس از عوض شدن بازار، نوع قرارداد، واحد پول یا زبان: صفحه‌ها کنار گذاشته می‌شوند
+        و فقط صفحهٔ باز فوراً ساخته می‌شود؛ بقیه هنگام باز شدن (یا در زمان بیکاری)."""
+        import time
+        t0 = time.perf_counter()
+        flush_all()     # تایپ نیمه‌کاره پیش از ساختن دوبارهٔ صفحه ذخیره شود
+        L.configure(self.st)
         self.main_window.title = t("app.name")
         self.lang_cmd.text = "EN" if i18n.lang() == "fa" else "فا"
         self.about_cmd.text = t("menu.about")
+        self._sync_shell()
+        self._phase(f"shell:{(time.perf_counter() - t0) * 1000:.0f}")
         self.pages = {}
-        for cls in (CalcPage, StrategyPage, MarginPage, FeesPage, JournalPage):
+        self._cancel_prebuild()
+        self.build_page(self.page_name)
+        idx = self.tab_order.index(self.page_name)
+        if self.tabs.current_tab.index != idx:
+            self._quiet = True
             try:
-                self.pages[cls.name] = cls(self)
-                mark(cls.name)
-            except Exception:  # noqa: BLE001
-                traceback.print_exc()
-                p = Page(self)
-                p.box.add(ui.label(traceback.format_exc(limit=3), size=11))
-                self.pages[cls.name] = p
-        if self.demo_preset and "strategy" in self.pages:
-            sp = self.pages["strategy"]
+                self.tabs.current_tab = idx
+            finally:
+                self._quiet = False
+        self._run_demo()
+        self._schedule_prebuild()
+
+    def _run_demo(self):
+        if self.demo_preset:
+            sp = self.build_page("strategy")
             names = list(L.strategy.PRESETS)
             if self.demo_preset in names:
                 sp.set_legs(L.build_preset(self.st, sp.form.values(), names.index(self.demo_preset)))
             self.demo_preset = None
-        if getattr(self, "demo_whatif", None) and "strategy" in self.pages:
-            sp = self.pages["strategy"]
+        if getattr(self, "demo_whatif", None):
+            sp = self.build_page("strategy")
             for (sl, _v), x in zip(sp.sliders.values(), self.demo_whatif):
                 sl.value = x
             sp.recalc()
             self.demo_whatif = None
-        order = list(PAGES)
-        if ui.rtl:
-            order.reverse()     # در فارسی نخستین زبانه سمت راست است
-        self.tabs = toga.OptionContainer(
-            content=[toga.OptionItem(t("page." + n), self.pages[n].scroll, icon=self._tab_icon(n)) for n in order],
-            on_select=self.on_tab, style=Pack(flex=1))
-        self.tab_order = order
-        self.tabs.current_tab = order.index(self.page_name)
-        mark("tabs")
-        self.main_window.content = ui.col([self.header(), self.tabs], flex=1)
-        mark("content")
-        self._phases = ",".join(ph)
         if self.demo_switch:
             spec, self.demo_switch = self.demo_switch, None
             self.loop.create_task(self._switch_bench(spec))
@@ -849,6 +949,66 @@ class PargarApp(toga.App):
             self.demo_focus = None
         elif not getattr(self, "_benching", False):
             self.loop.call_later(1.0, _ready)
+
+    # --- ساختن صفحه‌های دیگر در زمان بیکاری (یکی‌یکی، نه هنگام تایپ یا باز بودن صفحه‌کلید)
+    def _cancel_prebuild(self):
+        if self._prebuild_handle is not None:
+            self._prebuild_handle.cancel()
+            self._prebuild_handle = None
+
+    def _schedule_prebuild(self, delay=1.5):
+        self._cancel_prebuild()
+        if all(n in self.pages for n in PAGES):
+            return
+        self._prebuild_handle = self.loop.call_later(delay, self._prebuild_one)
+
+    def _prebuild_one(self):
+        self._prebuild_handle = None
+        from pargar.debounce import _live
+        if self._ime or self._pending or any(d.pending for d in list(_live)):
+            self._schedule_prebuild(1.0)
+            return
+        for n in PAGES:
+            if n not in self.pages:
+                self.build_page(n)
+                break
+        self._schedule_prebuild(0.4)
+
+    # --- صفحه‌کلید
+    def _install_keyboard(self):
+        nav = getattr(self.tabs._impl, "native_navigationview", None)
+        if nav is not None:
+            from toga_android.container import Container as _C
+            impl = self.tabs._impl
+
+            def resize_tab_content():
+                lp = impl.native.getLayoutParams()
+                h = nav.getHeight() if nav.getVisibility() == 0 else 0     # 0 = View.VISIBLE
+                _C.resize_content(impl, lp.width, lp.height - h)
+            impl.resize_tab_content = resize_tab_content
+        PF.install_ime_handling(nav, self._on_ime)
+
+    def _on_ime(self, visible: bool):
+        """هنگام تایپ نوار زبانه‌ها و انتخاب بازار پنهان می‌شوند تا خانهٔ ورودی و نتیجه دیده شوند."""
+        if visible == self._ime:
+            return
+        self._ime = visible
+        nav = getattr(self.tabs._impl, "native_navigationview", None)
+        if nav is not None:
+            PF.set_visible(nav, not visible)
+        self.header_box.style.display = "none" if visible else "pack"
+        resize = getattr(self.tabs._impl, "resize_tab_content", None)
+        if resize is not None:
+            try:
+                resize()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+        if visible:
+            PF.reveal_focus()
+        else:
+            flush_all()     # صفحه‌کلید بسته شد: محاسبه همین حالا
+            PF.clear_focus()
+
 
     async def _bench(self, field: str, text: str):
         """سنجش تأخیر تایپ (فقط برای CI): عدد را کلید به کلید با فاصلهٔ ۸۰ میلی‌ثانیه در خانه
@@ -944,13 +1104,16 @@ class PargarApp(toga.App):
         self._benching = False
         _ready()
 
-    @staticmethod
-    def _tab_icon(name):
+    def _tab_icon(self, name):
+        if name in self._icons:
+            return self._icons[name]
         path = RES / f"tab_{name}.png"
         try:
-            return toga.Icon(str(path)) if path.is_file() else None
+            icon = toga.Icon(str(path)) if path.is_file() else None
         except Exception:  # noqa: BLE001
-            return None
+            icon = None
+        self._icons[name] = icon
+        return icon
 
     def _focus(self, what: str):
         """صفحهٔ فعلی را تا بخش خواسته‌شده می‌لغزاند (فقط برای عکس‌گیری خودکار)."""
@@ -976,58 +1139,68 @@ class PargarApp(toga.App):
         finally:
             self.loop.call_later(1.0, _ready)
 
-    def header(self) -> toga.Box:
-        ui = self.ui
-        st = self.st
-        self.m_sel = toga.Selection(items=L.market_names(), style=ui.S(flex=1, font_size=14),
-                                    value=t("market." + st.market_key), on_change=self.on_market)
-        self.c_sel = toga.Selection(items=L.currency_names(), style=ui.S(width=104, font_size=14),
-                                    value=t("ccy_unit." + st.display_ccy), on_change=self.on_ccy)
-        box = ui.col([ui.row([self.m_sel, self.c_sel])], margin=(4, 10, 2, 10))
-        if len(MK.PRODUCTS[st.market_key]) > 1:
-            self.p_sel = toga.Selection(items=L.product_names(st), style=ui.S(flex=1, font_size=14),
-                                        value=t("prod." + st.product), on_change=self.on_product)
-            box.add(ui.row([self.p_sel]))
-        return box
-
     def on_tab(self, widget, **kw):
+        if self._quiet:
+            return
         flush_all()
         try:
             self.page_name = self.tab_order[widget.current_tab.index]
         except Exception:  # noqa: BLE001
-            pass
+            return
+        if self.page_name not in self.pages:
+            self.build_page(self.page_name)
 
     def _later(self, fn):
-        self._pending = getattr(self, "_pending", 0) + 1
+        """کار سنگین پس از رسم فریم بعدی، تا انتخاب کاربر فوراً روی صفحه دیده شود."""
+        self._pending += 1
 
         def run():
             try:
                 fn()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
             finally:
                 self._pending -= 1
-        self.loop.call_soon(run)
+        PF.after_frame(lambda: self.loop.call_soon(run))
 
     def on_market(self, w):
-        key = MK.KEYS[L.market_names().index(w.value)]
+        if self._quiet:
+            return
+        try:
+            key = MK.KEYS[L.market_names().index(w.value)]
+        except ValueError:
+            return
         if key != self.st.market_key:
             self.st.set("market", key)
             self._later(self.rebuild)
 
     def on_product(self, w):
-        prod = list(MK.PRODUCTS[self.st.market_key])[L.product_names(self.st).index(w.value)]
+        if self._quiet:
+            return
+        try:
+            prod = list(MK.PRODUCTS[self.st.market_key])[L.product_names(self.st).index(w.value)]
+        except (ValueError, IndexError):
+            return
         if prod != self.st.product:
             self.st.set("product", prod)
             self._later(self.rebuild)
 
     def on_ccy(self, w):
-        c = currency.CURRENCIES[L.currency_names().index(w.value)]
+        if self._quiet:
+            return
+        try:
+            c = currency.CURRENCIES[L.currency_names().index(w.value)]
+        except ValueError:
+            return
         if c != self.st.display_ccy:
             self.st.set("display_ccy", c)
             self._later(self.rebuild)
 
     def toggle_lang(self, *_):
         self.st.set("lang", "en" if i18n.lang() == "fa" else "fa")
+        self.lang_cmd.text = "EN" if self.st.lang == "fa" else "فا"
         self._later(self.rebuild)
+
 
     def rates_changed(self, source):
         for p in self.pages.values():
@@ -1060,7 +1233,7 @@ class PargarApp(toga.App):
         msg = ui.label("", size=13, dim=True)
 
         def back(*_):
-            self.main_window.content = ui.col([self.header(), self.tabs], flex=1)
+            self.main_window.content = self.root
 
         def save(*_):
             try:

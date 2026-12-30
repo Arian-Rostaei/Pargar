@@ -167,3 +167,158 @@ def screen_center(widget) -> tuple[int, int] | None:
 def traceback_print():
     import traceback
     traceback.print_exc()
+
+
+# --- صفحه‌کلید نرم‌افزاری
+# پنجرهٔ Briefcase لبه‌به‌لبه است (EdgeToEdge.enable)، پس باز شدن صفحه‌کلید پنجره را کوچک
+# نمی‌کند؛ BottomNavigationView متریال هم فاصلهٔ پایین را به اندازهٔ صفحه‌کلید به خودش می‌داد
+# و جای محتوا به نواری ۵۰ پیکسلی می‌رسید. اینجا حاشیهٔ پایین محتوا را خودمان برابر صفحه‌کلید
+# (یا نوار سیستم) می‌کنیم و insets را مصرف‌شده برمی‌گردانیم تا نوار پایین چیزی اضافه نکند.
+_KEEP = []
+
+
+def _runnable(fn):
+    from toga_android.libs.events import PythonRunnable
+    r = PythonRunnable(fn)
+    _KEEP.append(r)
+    del _KEEP[:-64]
+    return r
+
+
+def install_ime_handling(nav_view, on_ime) -> bool:
+    """on_ime(True/False) هنگام باز و بسته شدن صفحه‌کلید (روی رشتهٔ رابط) صدا زده می‌شود."""
+    if not is_android():
+        return False
+    try:
+        from android import R
+        from android.view import WindowManager
+        from androidx.core.view import OnApplyWindowInsetsListener, ViewCompat, WindowInsetsCompat
+        from java import dynamic_proxy
+
+        act = activity()
+        act.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        content = act.findViewById(R.id.content)
+        parent = content.getParent()
+        status_bg = None
+        for i in range(parent.getChildCount()):
+            c = parent.getChildAt(i)
+            if not c.equals(content) and str(c.getClass().getName()) == "android.view.View":
+                status_bg = c
+        state = {"ime": None}
+
+        class Insets(dynamic_proxy(OnApplyWindowInsetsListener)):
+            def onApplyWindowInsets(self, v, insets):
+                try:
+                    T = WindowInsetsCompat.Type
+                    sb = insets.getInsets(T.systemBars() | T.displayCutout())
+                    ime = insets.getInsets(T.ime())
+                    bottom = max(sb.bottom, ime.bottom)
+                    lp = v.getLayoutParams()
+                    if (lp.leftMargin, lp.topMargin, lp.rightMargin, lp.bottomMargin) != (
+                            sb.left, sb.top, sb.right, bottom):
+                        lp.setMargins(sb.left, sb.top, sb.right, bottom)
+                        v.setLayoutParams(lp)
+                    if status_bg is not None:
+                        slp = status_bg.getLayoutParams()
+                        if slp.height != sb.top:
+                            slp.height = sb.top
+                            slp.setMargins(sb.left, 0, sb.right, 0)
+                            status_bg.setLayoutParams(slp)
+                    visible = bool(insets.isVisible(T.ime())) or ime.bottom > sb.bottom
+                    if visible != state["ime"]:
+                        state["ime"] = visible
+                        v.post(_runnable(lambda vis=visible: on_ime(vis)))
+                except Exception:  # noqa: BLE001
+                    traceback_print()
+                return WindowInsetsCompat.CONSUMED
+
+        class NoPad(dynamic_proxy(OnApplyWindowInsetsListener)):
+            def onApplyWindowInsets(self, v, insets):
+                if v.getPaddingBottom() != 0:
+                    v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), 0)
+                return insets
+
+        a, b = Insets(), NoPad()
+        _KEEP.extend([a, b])
+        ViewCompat.setOnApplyWindowInsetsListener(content, a)
+        if nav_view is not None:
+            ViewCompat.setOnApplyWindowInsetsListener(nav_view, b)
+            nav_view.setPadding(nav_view.getPaddingLeft(), nav_view.getPaddingTop(),
+                                nav_view.getPaddingRight(), 0)
+        ViewCompat.requestApplyInsets(content)
+        return True
+    except Exception:  # noqa: BLE001
+        traceback_print()
+        return False
+
+
+def set_visible(native_view, visible: bool) -> None:
+    try:
+        from android.view import View
+        want = View.VISIBLE if visible else View.GONE
+        if native_view.getVisibility() != want:
+            native_view.setVisibility(want)
+    except Exception:  # noqa: BLE001
+        traceback_print()
+
+
+def reveal_focus(delay_ms: int = 180, below_dp: int = 96) -> None:
+    """خانهٔ ورودیِ فعال (و کمی زیر آن) را درون ناحیهٔ لغزنده به دید می‌آورد."""
+    if not is_android():
+        return
+    try:
+        act = activity()
+        v = act.getCurrentFocus()
+        if v is None:
+            return
+        density = act.getResources().getDisplayMetrics().density
+
+        def go():
+            try:
+                from android.graphics import Rect
+                f = act.getCurrentFocus()
+                if f is not None:
+                    f.requestRectangleOnScreen(Rect(0, -int(24 * density), f.getWidth(),
+                                                    f.getHeight() + int(below_dp * density)), False)
+            except Exception:  # noqa: BLE001
+                traceback_print()
+        v.postDelayed(_runnable(go), delay_ms)
+    except Exception:  # noqa: BLE001
+        traceback_print()
+
+
+def clear_focus() -> None:
+    """پس از بسته شدن صفحه‌کلید، مکان‌نما و دستگیره‌های انتخاب متن روی صفحه نمانند."""
+    if not is_android():
+        return
+    try:
+        from android.os import Build
+        if Build.VERSION.SDK_INT < 28:
+            return
+        v = activity().getCurrentFocus()
+        if v is not None:
+            v.clearFocus()
+    except Exception:  # noqa: BLE001
+        traceback_print()
+
+
+def chain_inputs(widgets) -> None:
+    """دکمهٔ «بعدی» صفحه‌کلید به خانهٔ بعدی می‌رود و در آخرین خانه «تمام» صفحه‌کلید را می‌بندد."""
+    if not is_android():
+        return
+    try:
+        from android.view import View
+        from android.view.inputmethod import EditorInfo
+        natives = [w._impl.native for w in widgets]
+        for n in natives:
+            if n.getId() == View.NO_ID:
+                n.setId(View.generateViewId())
+        for i, n in enumerate(natives):
+            last = i == len(natives) - 1
+            n.setImeOptions((EditorInfo.IME_ACTION_DONE if last else EditorInfo.IME_ACTION_NEXT)
+                            | EditorInfo.IME_FLAG_NO_EXTRACT_UI)
+            if not last:
+                n.setNextFocusForwardId(natives[i + 1].getId())
+                n.setNextFocusDownId(natives[i + 1].getId())
+    except Exception:  # noqa: BLE001
+        traceback_print()

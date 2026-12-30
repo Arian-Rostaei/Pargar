@@ -76,9 +76,15 @@ kbd_shot() {
 }
 kbd_shot pargar-android-8-fa-calc-keyboard "lang=fa;market=tse;ccy=native;page=calc;tap=spot"
 kbd_shot pargar-android-9-en-calc-keyboard "lang=en;market=us;ccy=native;page=calc;tap=strike"
+# «بعدی» در صفحه‌کلید: پس از تایپ قیمت پایه و Enter، مکان‌نما باید در قیمت اعمال باشد
+adb shell input text 12500
+adb shell input keyevent KEYCODE_ENTER
+sleep 2
+adb exec-out screencap -p > "$OUT/pargar-android-11-en-calc-keyboard-next.png"
+adb shell dumpsys window | grep -E "mCurrentFocus|mInputMethodTarget" | head -3
 # سنجش زمان عوض کردن بازار، واحد پول و زبان
-bench "lang=fa;market=tse;ccy=native;page=calc;switch=market:us,market:eurex,ccy:USD,ccy:native,lang:en,lang:fa"
-bench "lang=fa;market=tse;ccy=native;page=strategy;switch=market:us,ccy:IRR,lang:en"
+bench "lang=fa;market=tse;ccy=native;page=calc;switch=market:us,market:eurex,ccy:USD,ccy:IRR,lang:en,lang:fa,tab:strategy"
+bench "lang=fa;market=tse;ccy=native;page=strategy;switch=market:us,ccy:IRR,lang:en,tab:calc"
 grep PARGAR_SWITCH "$OUT/typing-bench.txt" > "$OUT/switch-bench.txt" || true
 shot pargar-android-10-fa-after-switch "lang=fa;market=tse;ccy=native;page=calc;switch=market:us"
 adb shell cmd uimode night yes
