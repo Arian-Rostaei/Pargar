@@ -49,11 +49,38 @@ bench() {
   adb logcat -c
   adb shell am start -W -n "$ACT" --es pargar_demo "'$1'"
   wait_ready
-  adb logcat -d -s python.stdout:I | grep PARGAR_BENCH | tee -a "$OUT/typing-bench.txt"
+  adb logcat -d -s python.stdout:I | grep -E "PARGAR_BENCH|PARGAR_SWITCH" | tee -a "$OUT/typing-bench.txt"
 }
 bench "lang=en;market=us;ccy=native;page=strategy;preset=iron_condor;bench=spot:102.5"
 bench "lang=en;market=us;ccy=native;page=calc;bench=spot:105.25"
 bench "lang=fa;market=tse;ccy=native;page=strategy;preset=iron_condor;bench=spot:10500"
+# صفحه‌کلید نرم‌افزاری حتی با صفحه‌کلید سخت‌افزاری شبیه‌ساز نشان داده شود
+adb shell settings put secure show_ime_with_hard_keyboard 1
+# عکس با صفحه‌کلید باز: برنامه جای خانه را می‌گوید، adb روی آن می‌زند
+kbd_shot() {
+  local name="$1" spec="$2"
+  adb shell am force-stop "$APP_ID"
+  adb logcat -c
+  adb shell am start -W -n "$ACT" --es pargar_demo "'$spec'"
+  wait_ready
+  sleep 2
+  local xy
+  xy=$(adb logcat -d -s python.stdout:I | grep -o "PARGAR_TAP [0-9]* [0-9]*" | tail -1 | cut -d" " -f2,3)
+  echo "tap at: $xy"
+  if [ -n "$xy" ]; then adb shell input tap $xy; fi
+  sleep 3
+  adb exec-out screencap -p > "$OUT/$name.png"
+  adb shell dumpsys input_method | grep -E "mInputShown|mIsInputViewShown" | head -3
+  adb logcat -d > "$OUT/$name.log"
+  echo "shot $name: $(stat -c %s "$OUT/$name.png") bytes"
+}
+kbd_shot pargar-android-8-fa-calc-keyboard "lang=fa;market=tse;ccy=native;page=calc;tap=spot"
+kbd_shot pargar-android-9-en-calc-keyboard "lang=en;market=us;ccy=native;page=calc;tap=strike"
+# سنجش زمان عوض کردن بازار، واحد پول و زبان
+bench "lang=fa;market=tse;ccy=native;page=calc;switch=market:us,market:eurex,ccy:USD,ccy:native,lang:en,lang:fa"
+bench "lang=fa;market=tse;ccy=native;page=strategy;switch=market:us,ccy:IRR,lang:en"
+grep PARGAR_SWITCH "$OUT/typing-bench.txt" > "$OUT/switch-bench.txt" || true
+shot pargar-android-10-fa-after-switch "lang=fa;market=tse;ccy=native;page=calc;switch=market:us"
 adb shell cmd uimode night yes
 shot pargar-android-7-fa-dark-strategy "lang=fa;market=tse;ccy=native;page=strategy;preset=long_straddle;whatif=5,0,0;focus=chart"
 adb shell cmd uimode night no

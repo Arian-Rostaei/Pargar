@@ -743,6 +743,8 @@ class PargarApp(toga.App):
         self.demo_preset = None
         self.demo_focus = None
         self.demo_bench = None
+        self.demo_tap = None
+        self.demo_switch = None
         if not spec:
             return
         kv = dict(p.split("=", 1) for p in spec.split(";") if "=" in p)
@@ -767,6 +769,8 @@ class PargarApp(toga.App):
         self.demo_preset = kv.get("preset")
         self.demo_focus = kv.get("focus")
         self.demo_bench = kv.get("bench")
+        self.demo_tap = kv.get("tap")
+        self.demo_switch = kv.get("switch")
         if kv.get("whatif"):
             self.demo_whatif = [float(x) for x in kv["whatif"].split(",")]
 
@@ -783,6 +787,13 @@ class PargarApp(toga.App):
 
     # --- ساخت رابط
     def rebuild(self):
+        import time
+        tp = [time.perf_counter()]
+        ph = []
+
+        def mark(name):
+            tp.append(time.perf_counter())
+            ph.append(f"{name}:{(tp[-1] - tp[-2]) * 1000:.0f}")
         flush_all()     # تایپ نیمه‌کاره پیش از ساختن دوبارهٔ صفحه‌ها ذخیره شود
         L.configure(self.st)
         ui = self.ui
@@ -793,6 +804,7 @@ class PargarApp(toga.App):
         for cls in (CalcPage, StrategyPage, MarginPage, FeesPage, JournalPage):
             try:
                 self.pages[cls.name] = cls(self)
+                mark(cls.name)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
                 p = Page(self)
@@ -818,15 +830,24 @@ class PargarApp(toga.App):
             on_select=self.on_tab, style=Pack(flex=1))
         self.tab_order = order
         self.tabs.current_tab = order.index(self.page_name)
+        mark("tabs")
         self.main_window.content = ui.col([self.header(), self.tabs], flex=1)
-        if self.demo_bench:
+        mark("content")
+        self._phases = ",".join(ph)
+        if self.demo_switch:
+            spec, self.demo_switch = self.demo_switch, None
+            self.loop.create_task(self._switch_bench(spec))
+        elif self.demo_tap:
+            key, self.demo_tap = self.demo_tap, None
+            self.loop.call_later(2.0, self._report_tap, key)
+        elif self.demo_bench:
             field, text = self.demo_bench.split(":") if ":" in self.demo_bench else ("spot", self.demo_bench)
             self.demo_bench = None
             self.loop.create_task(self._bench(field, text))
         elif self.demo_focus:
             self.loop.call_later(2.5, self._focus, self.demo_focus)
             self.demo_focus = None
-        else:
+        elif not getattr(self, "_benching", False):
             self.loop.call_later(1.0, _ready)
 
     async def _bench(self, field: str, text: str):
@@ -861,6 +882,66 @@ class PargarApp(toga.App):
                   f"recalcs={len(times)} recalc_ms={max(times) if times else 0:.1f}", flush=True)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
+        _ready()
+
+    def _report_tap(self, key: str):
+        """جای یک خانهٔ ورودی روی صفحه را در logcat می‌نویسد تا CI با adb روی آن بزند."""
+        page = self.pages.get(self.page_name)
+        xy = None
+        try:
+            xy = PF.screen_center(page.form.inputs[key])
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        if xy:
+            print(f"PARGAR_TAP {xy[0]} {xy[1]}", flush=True)
+        _ready()
+
+    def _frames(self, n: int = 2):
+        """منتظر n فریم صفحه می‌ماند (فریم دوم یعنی چیدمان و رسم فریم اول تمام شده)."""
+        fut = self.loop.create_future()
+
+        def step(k):
+            if k <= 0:
+                if not fut.done():
+                    fut.set_result(None)
+                return
+            PF.after_frame(lambda: self.loop.call_soon(step, k - 1))
+        step(n)
+        return fut
+
+    async def _switch_bench(self, spec: str):
+        """سنجش زمان عوض کردن بازار/واحد پول/زبان (فقط برای CI).
+        visible_ms: تا نخستین فریم پس از انتخاب؛ done_ms: تا فریم پس از پایان همهٔ کارها."""
+        import time
+        self._benching = True
+        await asyncio.sleep(2.5)
+        for step in spec.split(","):
+            kind, _, val = step.partition(":")
+            t0 = time.perf_counter()
+            try:
+                if kind == "market":
+                    self.m_sel.value = t("market." + val)
+                elif kind == "ccy":
+                    self.c_sel.value = t("ccy_unit." + val)
+                elif kind == "lang":
+                    if i18n.lang() != val:
+                        self.toggle_lang()
+                elif kind == "tab":
+                    self.tabs.current_tab = self.tab_order.index(val)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            t_sync = (time.perf_counter() - t0) * 1000
+            await self._frames(2)
+            t_vis = (time.perf_counter() - t0) * 1000
+            while getattr(self, "_pending", 0) > 0:
+                await asyncio.sleep(0.01)
+            await self._frames(2)
+            t_done = (time.perf_counter() - t0) * 1000
+            print(f"PARGAR_SWITCH step={step} sync_ms={t_sync:.0f} visible_ms={t_vis:.0f} done_ms={t_done:.0f} "
+                  f"phases={getattr(self, '_phases', '')}", flush=True)
+            self._phases = ""
+            await asyncio.sleep(1.0)
+        self._benching = False
         _ready()
 
     @staticmethod
@@ -917,7 +998,14 @@ class PargarApp(toga.App):
             pass
 
     def _later(self, fn):
-        self.loop.call_soon(fn)
+        self._pending = getattr(self, "_pending", 0) + 1
+
+        def run():
+            try:
+                fn()
+            finally:
+                self._pending -= 1
+        self.loop.call_soon(run)
 
     def on_market(self, w):
         key = MK.KEYS[L.market_names().index(w.value)]

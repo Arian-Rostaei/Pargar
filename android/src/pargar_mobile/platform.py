@@ -121,3 +121,49 @@ def share_file(filename: str, text: str, mime: str, title: str) -> str:
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     act.startActivity(Intent.createChooser(intent, title))
     return str(out.getAbsolutePath())
+
+
+_FC_CLS = None
+
+
+def after_frame(cb) -> None:
+    """cb را در آغاز فریم بعدی صفحه اجرا می‌کند (Choreographer)؛ روی رایانه بی‌درنگ."""
+    global _FC_CLS
+    if not is_android():
+        cb()
+        return
+    try:
+        from android.view import Choreographer
+        from java import dynamic_proxy
+        if _FC_CLS is None:
+            class _FC(dynamic_proxy(Choreographer.FrameCallback)):
+                def __init__(self, fn):
+                    super().__init__()
+                    self.fn = fn
+
+                def doFrame(self, _nanos):
+                    self.fn()
+            _FC_CLS = _FC
+        Choreographer.getInstance().postFrameCallback(_FC_CLS(cb))
+    except Exception:  # noqa: BLE001
+        cb()
+
+
+def screen_center(widget) -> tuple[int, int] | None:
+    """مرکز ویجت روی صفحه به پیکسل (برای adb input tap در CI)."""
+    if not is_android():
+        return None
+    try:
+        from java import jarray, jint
+        v = widget._impl.native
+        loc = jarray(jint)([0, 0])
+        v.getLocationOnScreen(loc)
+        return int(loc[0] + v.getWidth() / 2), int(loc[1] + v.getHeight() / 2)
+    except Exception:  # noqa: BLE001
+        traceback_print()
+        return None
+
+
+def traceback_print():
+    import traceback
+    traceback.print_exc()
