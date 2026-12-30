@@ -689,6 +689,8 @@ STRINGS.update(_per_market("preset.", {
 STRINGS.update({
     "common.loading": {"fa": "در حال بارگذاری…", "en": "Loading…"},
     "common.back": {"fa": "بازگشت", "en": "Back"},
+    "settings.rates_show": {"fa": "نمایش و ویرایش نرخ ارزها…", "en": "Show and edit exchange rates…"},
+    "settings.rates_hide": {"fa": "پنهان کردن نرخ ارزها", "en": "Hide exchange rates"},
     "perf.menu": {"fa": "عیب‌یابی سرعت", "en": "Performance"},
     "perf.title": {"fa": "عیب‌یابی سرعت", "en": "Performance"},
     "perf.desc": {"fa": "زمان‌های اندازه‌گیری‌شده روی همین گوشی (میلی‌ثانیه). برای گزارش کندی از این صفحه عکس بگیرید.",

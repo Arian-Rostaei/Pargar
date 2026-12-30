@@ -137,6 +137,18 @@ class UI:
         return toga.Divider(style=Pack(margin=(8, 0)))
 
 
+class _Hidden:
+    """جانشین ویجت برای فیلد پنهان (مقدار پیش‌فرض، بی هزینهٔ ساختن TextInput در اندروید)."""
+
+    def __init__(self, f):
+        if f.kind == "choice":
+            self.value = f.options[int(f.default or 0)] if f.options else None
+        elif f.kind == "switch":
+            self.value = f.default in ("1", "true")
+        else:
+            self.value = f.default or ""
+
+
 class Form:
     """فیلدهای ورودی یک صفحه (از logic.Field).
 
@@ -161,6 +173,10 @@ class Form:
 
     def steps(self):
         for f in self.field_list:
+            if not f.visible:
+                # فیلد پنهان (در این بازار به کار نمی‌آید) ویجتی نمی‌سازد؛ فقط مقدارش نگه داشته می‌شود
+                self.inputs[f.key] = _Hidden(f)
+                continue
             for w in self._build(f):
                 self.box.add(w)
             yield
@@ -203,9 +219,6 @@ class Form:
             out.append(h)
         self.inputs[f.key] = w
         self.rows[f.key] = out[0]
-        if not f.visible:
-            for x in out:
-                x.style.display = "none"
         return out
 
     def _changed(self, key):
@@ -254,7 +267,7 @@ class Form:
     def mark(self, bad: str | None):
         """نشانهٔ خطا فقط وقتی عوض شود به اندروید فرستاده می‌شود (نه برای همهٔ خانه‌ها در هر محاسبه)."""
         for k, f in self.fields.items():
-            if f.kind in ("num", "text", "rate"):
+            if f.kind in ("num", "text", "rate") and f.visible:
                 want = "!" if k == bad else None
                 if self._errors.get(k) != want:
                     self._errors[k] = want
@@ -515,17 +528,14 @@ class FeesPage(FormPage):
         self.box.add(ui.divider())
         self.box.add(ui.title(t("settings.title")))
         self.box.add(ui.label(t("settings.desc"), size=12, dim=True))
-        usd, direct = L.rate_fields(self.st)
-        self.box.add(ui.title(t("settings.rates_usd")))
-        self.box.add(ui.label(t("settings.rates_sub"), size=12, dim=True))
-        self.rates_usd = Form(ui, usd, self.on_field, self.on_rate, lazy=True)
-        self.box.add(self.rates_usd.box)
-        yield from self.rates_usd.steps()
-        self.box.add(ui.title(t("settings.rates_direct")))
-        self.box.add(ui.label(t("settings.rates_direct_sub"), size=12, dim=True))
-        self.rates_direct = Form(ui, direct, self.on_field, self.on_rate, lazy=True)
-        self.box.add(self.rates_direct.box)
-        yield from self.rates_direct.steps()
+        # فهرست نرخ‌ها (۲۳ خانهٔ ورودی، گران‌ترین بخش ساختن این صفحه در اندروید) با دکمه باز می‌شود
+        # و نخستین بار گام به گام ساخته می‌شود؛ نرخ روز ارز صفحهٔ فعلی در خود همان صفحه هم هست
+        self.rates_btn = ui.button(t("settings.rates_show"), self.toggle_rates)
+        self.box.add(self.rates_btn)
+        self.rates_box = ui.col()
+        self.box.add(self.rates_box)
+        self._rates_open = False
+        yield
         fee_fields = L.settings_fee_fields(self.st)
         if fee_fields:
             title = (t("settings.gen_fees", market=t("market." + self.st.market_key))
@@ -537,12 +547,49 @@ class FeesPage(FormPage):
             self.box.add(self.fee_form.box)
             yield from self.fee_form.steps()
 
+    def toggle_rates(self, *_):
+        if self.rates_usd is None:
+            if getattr(self, "_rates_building", False):
+                return
+            self._rates_building = True
+            self.rates_btn.text = t("common.loading")
+            self.app.run_steps(self._build_rates(), self._rates_built)
+            return
+        self._rates_open = not self._rates_open
+        self.rates_box.style.display = "pack" if self._rates_open else "none"
+        self.rates_btn.text = t("settings.rates_hide") if self._rates_open else t("settings.rates_show")
+
+    def _build_rates(self):
+        ui = self.ui
+        box = ui.col()      # جدا از صفحه ساخته می‌شود و یک‌جا افزوده می‌شود (یک چیدمان)
+        usd, direct = L.rate_fields(self.st)
+        box.add(ui.title(t("settings.rates_usd")))
+        box.add(ui.label(t("settings.rates_sub"), size=12, dim=True))
+        ru = Form(ui, usd, self.on_field, self.on_rate, lazy=True)
+        box.add(ru.box)
+        yield from ru.steps()
+        box.add(ui.title(t("settings.rates_direct")))
+        box.add(ui.label(t("settings.rates_direct_sub"), size=12, dim=True))
+        rd = Form(ui, direct, self.on_field, self.on_rate, lazy=True)
+        box.add(rd.box)
+        yield from rd.steps()
+        self._new_rates = (box, ru, rd)
+
+    def _rates_built(self):
+        box, self.rates_usd, self.rates_direct = self._new_rates
+        self.rates_box.add(box)
+        self._rates_open = True
+        self._rates_building = False
+        self.rates_btn.text = t("settings.rates_hide")
+
     def forms(self):
         return [f for f in (getattr(self, "form", None), self.rates_usd, self.rates_direct) if f]
 
     def after_rate(self, form, f):
         # نرخ یک جفت روی نرخ‌های دیگر (از راه دلار) اثر دارد
         for other in (self.rates_usd, self.rates_direct):
+            if other is None:
+                continue
             for k, g in other.fields.items():
                 if g.kind == "rate" and k != f.key:
                     info = self.st.rate_status(*g.pair)
@@ -854,6 +901,7 @@ class PargarApp(toga.App):
         data = Path(self.paths.data)
         data.mkdir(parents=True, exist_ok=True)
         self.st = AppState(data / "journal.db")
+        perf.event("startup_state", perf.ms(self._t_start))
         self.font = register_fonts()
         self.dark = PF.dark_mode()
         self.ui = UI(self)
@@ -880,8 +928,10 @@ class PargarApp(toga.App):
         self.commands.add(self.about_cmd, self.perf_cmd)
         self.main_window.toolbar.add(self.lang_cmd)
         self.on_exit = self._on_exit
+        perf.event("startup_window", perf.ms(self._t_start))
         self._build_shell()
         PF.keep_tabs_attached(self.tabs)
+        perf.event("startup_shell", perf.ms(self._t_start))
         self.rebuild()
         self.main_window.show()
         self._install_keyboard()
@@ -970,9 +1020,9 @@ class PargarApp(toga.App):
         self.header_box = ui.col([self.top_row, self.p_row], margin=(4, 10, 2, 10))
         self.tab_order = self._order()
         # هر زبانه تا آماده شدن صفحه‌اش «در حال بارگذاری…» نشان می‌دهد، هیچ‌گاه صفحهٔ خالی
-        self.loading = {n: self._loading_box() for n in PAGES}
-        self.holders = [toga.ScrollContainer(horizontal=False, content=self.loading[n], style=Pack(flex=1))
-                        for n in self.tab_order]
+        # (نشانه‌ها فقط وقتی ساخته می‌شوند که لازم شوند؛ معمولاً زبانه‌ها پیش از باز شدن آماده‌اند)
+        self.loading = {}
+        self.holders = [toga.ScrollContainer(horizontal=False, style=Pack(flex=1)) for _ in self.tab_order]
         self.tabs = toga.OptionContainer(
             content=[toga.OptionItem(t("page." + n), h, icon=self._tab_icon(n))
                      for n, h in zip(self.tab_order, self.holders)],
@@ -992,7 +1042,9 @@ class PargarApp(toga.App):
     def _show_loading(self, name):
         """صفحهٔ کهنه یا خالی جای خود را به نشانهٔ بارگذاری می‌دهد."""
         holder = self.holders[self.tab_order.index(name)]
-        box = self.loading[name]
+        box = self.loading.get(name)
+        if box is None:
+            box = self.loading[name] = self._loading_box()
         self.ui.set_text(box._pg_label, t("common.loading"))
         if holder.content is not box:
             holder.content = box
@@ -1022,7 +1074,8 @@ class PargarApp(toga.App):
                 self.tab_order = self._order()
                 if old_order != self.tab_order:
                     # ظرف‌ها جای خود را نگه می‌دارند؛ نام صفحه‌ها برعکس می‌شود
-                    self.loading = {n: self.loading[o] for n, o in zip(self.tab_order, old_order)}
+                    self.loading = {n: self.loading[o] for n, o in zip(self.tab_order, old_order)
+                                    if o in self.loading}
                 for item, n in zip(self.tabs.content, self.tab_order):
                     item.text = t("page." + n)
                     try:
@@ -1444,6 +1497,27 @@ class PargarApp(toga.App):
     def defer(self, fn):
         self._later(fn)
 
+    def run_steps(self, gen, done, budget_s: float = 0.03):
+        """یک generator را تکه‌تکه (با فرصت رسم میان تکه‌ها) اجرا می‌کند و در پایان done()."""
+        import time
+
+        def chunk():
+            t0 = time.perf_counter()
+            try:
+                while time.perf_counter() - t0 < budget_s:
+                    next(gen)
+            except StopIteration:
+                try:
+                    done()
+                except Exception:  # noqa: BLE001
+                    traceback.print_exc()
+                return
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+                return
+            PF.after_frame(lambda: self.loop.call_soon(chunk))
+        PF.after_frame(lambda: self.loop.call_soon(chunk))
+
     def run_bg(self, name, compute, apply):
         """compute در رشتهٔ پس‌زمینه، apply روی رشتهٔ رابط. اگر رشته در دسترس نبود هم‌زمان."""
         import time
@@ -1561,6 +1635,10 @@ class PargarApp(toga.App):
         ev = perf.EVENTS
         start = [("Pargar", __version__)]
         for k, lbl in (("process_to_startup", "process → Python startup"),
+                       ("import_to_startup", "app import → startup()"),
+                       ("startup_state", "startup: settings/journal"),
+                       ("startup_window", "startup: window"),
+                       ("startup_shell", "startup: header + tabs"),
                        ("startup_python", "startup() Python"),
                        ("startup_first_frame", "startup → first frame"),
                        ("process_to_first_frame", "process → first frame")):

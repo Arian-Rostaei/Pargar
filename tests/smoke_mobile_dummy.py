@@ -83,6 +83,18 @@ def main():
             errors.append(f"tabs not built on open: {sorted(app.pages)}")
         if any(app.pages[n] is old.get(n) for n in A.PAGES if n != "journal"):
             errors.append("stale page kept after market switch")
+        # فهرست نرخ ارزها در صفحهٔ کارمزد با دکمه (گام به گام) ساخته و پنهان/پیدا می‌شود
+        fp = app.pages["fees"]
+        fp.toggle_rates()
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if fp.rates_usd is not None:
+                break
+        if fp.rates_usd is None or not fp._rates_open:
+            errors.append("fees rates not built on tap")
+        fp.toggle_rates()
+        if fp._rates_open:
+            errors.append("fees rates did not hide")
         # صفحهٔ عیب‌یابی سرعت و آزمون درون‌برنامه‌ای
         app.show_perf()
         await app._perf_screen[1]()
