@@ -60,6 +60,9 @@ def _string_dropdown(labels: list[str], search: bool = False) -> Gtk.DropDown:
     return dd
 
 
+_RETIRED: list = []
+
+
 class LazyPage(Gtk.Box):
     """جای یک صفحه در ViewStack که صفحهٔ واقعی را فقط هنگام نیاز می‌سازد.
 
@@ -86,11 +89,16 @@ class LazyPage(Gtk.Box):
         return self._real
 
     def reset(self, factory):
-        """صفحهٔ ساخته‌شده کنار گذاشته می‌شود؛ بار بعد با تنظیمات تازه ساخته شود."""
+        """صفحهٔ ساخته‌شده کنار گذاشته می‌شود؛ بار بعد با تنظیمات تازه ساخته شود.
+        صفحهٔ قدیمی تا تغییر بعدی نگه داشته می‌شود تا رویدادهای در صف GTK به ویجت آزادشده نرسند."""
         self._factory = factory
         if self._real is not None:
-            self.remove(self._real)
+            old = self._real
             self._real = None
+            old.set_visible(False)
+            self.remove(old)
+            _RETIRED.append(old)
+            del _RETIRED[:-12]
 
     def __getattr__(self, name):
         if name.startswith("__") or name in ("_factory", "_real"):
@@ -158,6 +166,9 @@ class MainWindow(Adw.ApplicationWindow):
         bp.add_setter(self.switcher, "visible", False)
         bp.add_setter(bottom, "reveal", True)
         self.add_breakpoint(bp)
+        # پنجره دیگر با هر تنظیم از نو ساخته نمی‌شود، پس نقطه‌های شکست باید زنده بمانند
+        # (بدون این ارجاع پایتون آن‌ها را آزاد می‌کرد و تغییر اندازهٔ بعدی Adwaita را می‌انداخت)
+        self._breakpoints = (mid, bp)
         self._lang = None
         self.refresh_settings()
 
@@ -167,12 +178,7 @@ class MainWindow(Adw.ApplicationWindow):
         فوراً می‌سازد؛ بقیه هنگام باز شدن یا در زمان بیکاری ساخته می‌شوند."""
         st = self.app_state
         page = page or self.stack.get_visible_child_name() or "calc"
-        # پنجره‌های گفت‌وگوی باز متعلق به صفحه‌های قدیمی‌اند
-        for _ in range(8):
-            dlg = self.get_visible_dialog() if hasattr(self, "get_visible_dialog") else None
-            if dlg is None:
-                break
-            dlg.force_close()
+        self.set_focus(None)
         self._quiet = True
         try:
             self.set_title(t("app.name"))

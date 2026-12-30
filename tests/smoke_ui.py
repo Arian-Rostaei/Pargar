@@ -133,6 +133,14 @@ def scroll_to_widget(page, widget):
 
 
 def apply(app, **kw):
+    # مثل کاربر: گفت‌وگوهای باز (که پنجره را قفل می‌کنند) پیش از عوض کردن تنظیمات بسته شوند
+    cur = app.props.active_window
+    for _ in range(8):
+        dlg = cur.get_visible_dialog() if cur is not None and hasattr(cur, "get_visible_dialog") else None
+        if dlg is None:
+            break
+        dlg.close()
+        pump(0.5)
     win = None
     for k, v in kw.items():
         win = app.apply_setting(k, v)
