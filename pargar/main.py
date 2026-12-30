@@ -87,22 +87,18 @@ class PargarApp(Adw.Application):
         return self.rebuild()
 
     def rebuild(self):
+        """تنظیمات تازه را در همان پنجره اعمال می‌کند (پنجرهٔ تازه ساختن و بستن قبلی
+        حدود یک ثانیه برنامه را قفل می‌کرد)."""
         from .debounce import flush_all
         from .ui.window import MainWindow
         flush_all()
-        old = self.props.active_window
-        page = old.stack.get_visible_child_name() if old is not None and hasattr(old, "stack") else None
         self.configure()
+        win = self.props.active_window
+        if isinstance(win, MainWindow):
+            win.refresh_settings()
+            return win
         win = MainWindow(self, self.state_obj)
-        if old is not None:
-            win.set_default_size(old.get_width() or 900, old.get_height() or 760)
-            if old.is_maximized():
-                win.maximize()
-        if page:
-            win.stack.set_visible_child_name(page)
         win.present()
-        if old is not None:
-            old.destroy()
         return win
 
     def do_activate(self):

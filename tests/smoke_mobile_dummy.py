@@ -52,10 +52,16 @@ def main():
                 errors.append(f"market not applied {val}")
             if kind == "tab" and app.page_name != val:
                 errors.append(f"tab not applied {val}")
-        # ساخت بقیهٔ صفحه‌ها در زمان بیکاری
-        await asyncio.sleep(4)
+        # فقط صفحهٔ باز ساخته می‌شود؛ بقیه هنگام باز شدن
+        await asyncio.sleep(0.5)
+        if set(app.pages) != {"journal"}:
+            errors.append(f"unexpected pages built: {sorted(app.pages)}")
+        for n in A.PAGES:
+            app.tabs.current_tab = app.tab_order.index(n)
+            while app._pending:
+                await asyncio.sleep(0.005)
         if set(app.pages) != set(A.PAGES):
-            errors.append(f"prebuild incomplete: {sorted(app.pages)}")
+            errors.append(f"tabs not built on open: {sorted(app.pages)}")
         # برچسب زبانه‌ها با زبان فارسی
         if app.tabs.content[len(A.PAGES) - 1].text != t("page.calc"):
             errors.append("tab labels not in RTL order")

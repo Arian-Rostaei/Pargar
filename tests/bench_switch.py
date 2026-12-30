@@ -25,38 +25,44 @@ STEPS = [("market", "us"), ("market", "eurex"), ("display_ccy", "USD"), ("displa
          ("lang", "en"), ("lang", "fa"), ("market", "tse")]
 
 
-def pump(seconds):
-    """رویدادها را پردازش می‌کند؛ زمان مشغول بودن و زمان آخرین کار را برمی‌گرداند."""
+def pump(seconds, until=None):
+    """رویدادها را پردازش می‌کند؛ زمان مشغول بودن کل و طولانی‌ترین گیر (یک دور حلقه) را برمی‌گرداند."""
     ctx = GLib.MainContext.default()
     t_start = time.perf_counter()
     end = t_start + seconds
-    busy, last = 0.0, 0.0
+    busy, stall = 0.0, 0.0
     while time.perf_counter() < end:
         t0 = time.perf_counter()
         if ctx.iteration(False):
-            busy += time.perf_counter() - t0
-            last = time.perf_counter() - t_start
+            d = time.perf_counter() - t0
+            busy += d
+            stall = max(stall, d)
         else:
             time.sleep(0.002)
-    return busy, last
+    return busy, stall
 
 
 def run(app):
-    pump(1.5)
+    pump(2.5)
     rows = []
     for key, val in STEPS:
         win = app.props.active_window
+        painted = []
+        clock = win.get_frame_clock()
+        hid = clock.connect("after-paint", lambda *_: painted.append(time.perf_counter()))
         t0 = time.perf_counter()
         # همان مسیری که کاربر از منو یا فهرست بالا می‌رود
         app.activate_action({"display_ccy": "ccy"}.get(key, key), GLib.Variant.new_string(val))
         sync = time.perf_counter() - t0
-        busy, last = pump(2.0)
-        page = getattr(app.props.active_window, "stack", None)
-        rows.append((f"{key}={val}", sync * 1000, (sync + busy) * 1000, (sync + last) * 1000))
-        del win, page
-    print(f"{'switch':22s} {'sync ms':>8s} {'busy ms':>8s} {'settled ms':>10s}")
+        busy, stall = pump(2.5)
+        clock.disconnect(hid)
+        first = (painted[0] - t0) * 1000 if painted else float("nan")
+        rows.append((f"{key}={val}", sync * 1000, first, max(stall, sync) * 1000, (sync + busy) * 1000))
+    print(f"{'switch':22s} {'sync ms':>8s} {'1st paint':>9s} {'max stall':>9s} {'busy ms':>8s}")
     for r in rows:
-        print(f"{r[0]:22s} {r[1]:8.0f} {r[2]:8.0f} {r[3]:10.0f}")
+        print(f"{r[0]:22s} {r[1]:8.0f} {r[2]:9.0f} {r[3]:9.0f} {r[4]:8.0f}")
+    print("1st paint = first frame drawn after the switch; max stall = longest single freeze "
+          "of the UI loop; busy = all work incl. building other pages in idle time")
     app.quit()
 
 

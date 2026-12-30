@@ -60,54 +60,87 @@ def _string_dropdown(labels: list[str], search: bool = False) -> Gtk.DropDown:
     return dd
 
 
+class LazyPage(Gtk.Box):
+    """جای یک صفحه در ViewStack که صفحهٔ واقعی را فقط هنگام نیاز می‌سازد.
+
+    با عوض کردن بازار، واحد پول یا زبان فقط صفحهٔ باز فوراً ساخته می‌شود؛ بقیه هنگام باز شدن
+    یا در زمان بیکاری. هر ویژگی که روی خود جعبه نیست به صفحهٔ واقعی می‌رسد (و آن را می‌سازد)،
+    پس stack.get_child_by_name(name).spot و مانند آن مثل قبل کار می‌کند."""
+
+    def __init__(self, factory):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self._factory = factory
+        self._real = None
+
+    @property
+    def built(self) -> bool:
+        return self._real is not None
+
+    def ensure(self):
+        if self._real is None:
+            real = self._factory()
+            real.set_vexpand(True)
+            real.set_hexpand(True)
+            self._real = real
+            self.append(real)
+        return self._real
+
+    def reset(self, factory):
+        """صفحهٔ ساخته‌شده کنار گذاشته می‌شود؛ بار بعد با تنظیمات تازه ساخته شود."""
+        self._factory = factory
+        if self._real is not None:
+            self.remove(self._real)
+            self._real = None
+
+    def __getattr__(self, name):
+        if name.startswith("__") or name in ("_factory", "_real"):
+            raise AttributeError(name)
+        return getattr(self.ensure(), name)
+
+
 class MainWindow(Adw.ApplicationWindow):
+    PAGES = (
+        ("calc", "page.calc", "accessories-calculator-symbolic"),
+        ("strategy", "page.strategy", "power-profile-performance-symbolic"),
+        ("journal", "page.journal", "x-office-spreadsheet-symbolic"),
+        ("margin", "page.margin", "security-medium-symbolic"),
+        ("fees", "page.fees", "view-list-bullet-symbolic"),
+        ("tools", "page.tools", "applications-utilities-symbolic"),
+    )
+
     def __init__(self, app, app_state):
         super().__init__(application=app, title=t("app.name"))
         self.app_state = app_state
+        self._quiet = False
+        self._prebuild_id = 0
         self.set_default_size(900, 760)
         self.set_size_request(360, 480)
         self.toasts = Adw.ToastOverlay()
         self.stack = Adw.ViewStack()
-
-        pages = [
-            ("calc", t("page.calc"), "accessories-calculator-symbolic", CalcPage(app_state)),
-            ("strategy", t("page.strategy"), "power-profile-performance-symbolic", StrategyPage(app_state, self)),
-            ("journal", t("page.journal"), "x-office-spreadsheet-symbolic", JournalPage(app_state, self)),
-            ("margin", t("page.margin"), "security-medium-symbolic", MarginPage(app_state)),
-            ("fees", t("page.fees"), "view-list-bullet-symbolic", FeesPage(app_state)),
-            ("tools", t("page.tools"), "applications-utilities-symbolic", ToolsPage(app_state, self)),
-        ]
-        for name, title, icon, widget in pages:
-            self.stack.add_titled_with_icon(widget, name, title, icon)
         # با برگشتن به یک صفحه، تنظیمات تازه (مثل نرخ دلار و کارمزدها) اعمال شود
         self.stack.connect("notify::visible-child", self._on_page)
         # پیش از بستن، محاسبه یا ذخیرهٔ در انتظار (تایپ نیمه‌کاره) انجام شود
         self.connect("close-request", lambda *_: (flush_all(), False)[1])
+        self.connect("destroy", lambda *_: self._cancel_prebuild())
 
         header = Adw.HeaderBar()
-        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
-        header.set_title_widget(switcher)
+        self.switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header.set_title_widget(self.switcher)
 
         # انتخاب بازار (با جست‌وجو) و نوع قرارداد در نوار بالا
         self.market_keys = [k for _, keys in MK.GROUPS for k in keys]
         self.market_dd = _string_dropdown([t("market_short." + k) for k in self.market_keys], search=True)
-        self.market_dd.set_selected(self.market_keys.index(app_state.market_key))
-        self.market_dd.set_tooltip_text(t("menu.market"))
         self.market_dd.set_valign(Gtk.Align.CENTER)
         self.market_dd.connect("notify::selected", self._on_market)
         header.pack_start(self.market_dd)
-        self.product_keys = list(MK.PRODUCTS[app_state.market_key])
-        self.product_dd = _string_dropdown([t("prod." + p) for p in self.product_keys])
-        self.product_dd.set_selected(self.product_keys.index(app_state.product))
-        self.product_dd.set_tooltip_text(t("menu.product"))
+        self.product_keys = []
+        self.product_dd = _string_dropdown([])
         self.product_dd.set_valign(Gtk.Align.CENTER)
-        self.product_dd.set_visible(len(self.product_keys) > 1)
         self.product_dd.connect("notify::selected", self._on_product)
         header.pack_start(self.product_dd)
 
-        menu = Gtk.MenuButton(icon_name="open-menu-symbolic", tooltip_text=t("menu.tooltip"))
-        menu.set_menu_model(build_menu())
-        header.pack_end(menu)
+        self.menu_btn = Gtk.MenuButton(icon_name="open-menu-symbolic")
+        header.pack_end(self.menu_btn)
 
         bottom = Adw.ViewSwitcherBar(stack=self.stack)
         view = Adw.ToolbarView()
@@ -119,14 +152,106 @@ class MainWindow(Adw.ApplicationWindow):
 
         # پنجرهٔ متوسط: سوییچر فشرده (نماد بالای نام)؛ پنجرهٔ باریک: نوار پایین جای سوییچر بالا را می‌گیرد
         mid = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1180sp"))
-        mid.add_setter(switcher, "policy", Adw.ViewSwitcherPolicy.NARROW)
+        mid.add_setter(self.switcher, "policy", Adw.ViewSwitcherPolicy.NARROW)
         self.add_breakpoint(mid)
         bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 780sp"))
-        bp.add_setter(switcher, "visible", False)
+        bp.add_setter(self.switcher, "visible", False)
         bp.add_setter(bottom, "reveal", True)
         self.add_breakpoint(bp)
+        self._lang = None
+        self.refresh_settings()
+
+    # --- تنظیمات تازه (بازار، نوع قرارداد، واحد پول، زبان) بدون ساختن پنجرهٔ تازه
+    def refresh_settings(self, page: str | None = None):
+        """برچسب‌های سرصفحه را به‌روز می‌کند، صفحه‌ها را کنار می‌گذارد و فقط صفحهٔ باز را
+        فوراً می‌سازد؛ بقیه هنگام باز شدن یا در زمان بیکاری ساخته می‌شوند."""
+        st = self.app_state
+        page = page or self.stack.get_visible_child_name() or "calc"
+        # پنجره‌های گفت‌وگوی باز متعلق به صفحه‌های قدیمی‌اند
+        for _ in range(8):
+            dlg = self.get_visible_dialog() if hasattr(self, "get_visible_dialog") else None
+            if dlg is None:
+                break
+            dlg.force_close()
+        self._quiet = True
+        try:
+            self.set_title(t("app.name"))
+            from ..i18n import lang
+            if self._lang != lang():
+                self._lang = lang()
+                self.market_dd.set_model(Gtk.StringList.new([t("market_short." + k) for k in self.market_keys]))
+                self.market_dd.set_tooltip_text(t("menu.market"))
+                self.product_dd.set_tooltip_text(t("menu.product"))
+                self.menu_btn.set_tooltip_text(t("menu.tooltip"))
+                self.menu_btn.set_menu_model(build_menu())
+                self.product_keys = []      # برچسب‌ها به زبان تازه
+            self.market_dd.set_selected(self.market_keys.index(st.market_key))
+            keys = list(MK.PRODUCTS[st.market_key])
+            if keys != self.product_keys:
+                self.product_keys = keys
+                self.product_dd.set_model(Gtk.StringList.new([t("prod." + p) for p in keys]))
+            self.product_dd.set_selected(self.product_keys.index(st.product))
+            self.product_dd.set_visible(len(self.product_keys) > 1)
+
+            self._cancel_prebuild()
+            # جای صفحه‌ها در ViewStack ثابت می‌ماند (برداشتن و افزودن صفحه‌ها در Adw.ViewStack ناپایدار
+            # بود)؛ فقط محتوای هر جا کنار گذاشته و عنوانش به زبان تازه نوشته می‌شود.
+            for name, title, icon in self.PAGES:
+                holder = self.stack.get_child_by_name(name)
+                if holder is None:
+                    self.stack.add_titled_with_icon(LazyPage(self._factory(name)), name, t(title), icon)
+                else:
+                    holder.reset(self._factory(name))
+                    self.stack.get_page(holder).set_title(t(title))
+            self.stack.set_visible_child_name(page)
+            self.stack.get_visible_child().ensure()
+        finally:
+            self._quiet = False
+        self._schedule_prebuild()
+
+    def _factory(self, name):
+        st = self.app_state
+        return {
+            "calc": lambda: CalcPage(st),
+            "strategy": lambda: StrategyPage(st, self),
+            "journal": lambda: JournalPage(st, self),
+            "margin": lambda: MarginPage(st),
+            "fees": lambda: FeesPage(st),
+            "tools": lambda: ToolsPage(st, self),
+        }[name]
+
+    def _cancel_prebuild(self):
+        if self._prebuild_id:
+            GLib.source_remove(self._prebuild_id)
+            self._prebuild_id = 0
+
+    def _schedule_prebuild(self, ms=700):
+        self._cancel_prebuild()
+        self._prebuild_id = GLib.timeout_add(ms, self._prebuild_one)
+
+    def _prebuild_one(self):
+        """صفحه‌های دیگر یکی‌یکی در زمان بیکاری ساخته می‌شوند (نه وقتی کاربر در حال تایپ است)."""
+        self._prebuild_id = 0
+        from ..debounce import _live
+        if any(d.pending for d in list(_live)):
+            self._schedule_prebuild(500)
+            return False
+        for name, _title, _icon in self.PAGES:
+            child = self.stack.get_child_by_name(name)
+            if isinstance(child, LazyPage) and not child.built:
+                child.ensure()
+                self._schedule_prebuild(150)
+                break
+        return False
+
+    def page(self, name):
+        """صفحهٔ واقعی (ساخته‌شده) با این نام."""
+        child = self.stack.get_child_by_name(name)
+        return child.ensure() if isinstance(child, LazyPage) else child
 
     def _on_market(self, dd, _):
+        if self._quiet:
+            return
         i = dd.get_selected()
         if i >= len(self.market_keys):
             return
@@ -136,6 +261,8 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(lambda: (app.activate_action("market", GLib.Variant.new_string(key)), False)[1])
 
     def _on_product(self, dd, _):
+        if self._quiet:
+            return
         i = dd.get_selected()
         if i >= len(self.product_keys):
             return
@@ -145,12 +272,20 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(lambda: (app.activate_action("product", GLib.Variant.new_string(prod)), False)[1])
 
     def _on_page(self, *_):
+        if self._quiet:
+            return
         child = self.stack.get_visible_child()
-        fn = getattr(child, "recalc", None)
+        if child is None:
+            return
+        built = not isinstance(child, LazyPage) or child.built
+        page = child.ensure() if isinstance(child, LazyPage) else child
+        if not built:
+            return      # تازه ساخته شد و محاسبه‌اش انجام شده
+        fn = getattr(page, "recalc", None)
         if fn:
             fn()
-        if isinstance(child, JournalPage):
-            child.reload()
+        if isinstance(page, JournalPage):
+            page.reload()
 
     def toast(self, text: str):
         self.toasts.add_toast(Adw.Toast(title=text, timeout=3))

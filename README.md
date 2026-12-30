@@ -59,13 +59,13 @@
 فایل `pargar_*_all.deb` را از [Releases](https://github.com/Arian-Rostaei/Pargar/releases) بگیرید:
 
 ```bash
-sudo apt install ./pargar_0.4.2_all.deb
+sudo apt install ./pargar_0.4.3_all.deb
 ```
 
 ### فدورا
 
 ```bash
-sudo dnf install ./pargar-0.4.2-1.fc45.noarch.rpm
+sudo dnf install ./pargar-0.4.3-1.fc45.noarch.rpm
 ```
 
 ### آرچ
@@ -93,7 +93,7 @@ flatpak install --user pargar io.github.Arian_Rostaei.Pargar
 
 ### اندروید (نسخهٔ ۰٫۵، آزمایشی)
 
-فایل `Pargar-0.5.0-android.apk` را از [صفحهٔ انتشار اندروید](https://github.com/Arian-Rostaei/Pargar/releases/tag/android-v0.5.0) روی گوشی دانلود کنید و باز کنید. چون برنامه در گوگل‌پلی نیست:
+فایل `Pargar-0.5.1-android.apk` را از [صفحهٔ انتشار اندروید](https://github.com/Arian-Rostaei/Pargar/releases/tag/android-v0.5.1) روی گوشی دانلود کنید و باز کنید. چون برنامه در گوگل‌پلی نیست:
 
 ۱. اندروید می‌پرسد که آیا به مرورگر (یا برنامهٔ مدیریت فایل) اجازهٔ «نصب برنامه‌های ناشناس» (Install unknown apps) می‌دهید؛ آن را روشن کنید و برگردید. این اجازه را بعد از نصب می‌توانید در تنظیمات › برنامه‌ها › دسترسی ویژه خاموش کنید.
 ۲. ممکن است Play Protect هشدار بدهد که برنامه را نمی‌شناسد؛ «جزئیات بیشتر» و بعد «نصب در هر صورت» (Install anyway) را بزنید.
@@ -108,7 +108,7 @@ APK با یک کلید «نصب دستی» امضا شده که عمداً در 
 
 <div dir="ltr">
 
-**Android (0.5, early).** Download `Pargar-0.5.0-android.apk` from the [Android release](https://github.com/Arian-Rostaei/Pargar/releases/tag/android-v0.5.0) on your phone and open it. Allow your browser or file manager to *Install unknown apps* when Android asks, and if Play Protect warns that it doesn't recognise the app, choose *More details → Install anyway* (it is not on Google Play). Needs Android 7.0+ on a 64-bit phone; it requests no permissions at all, not even internet. The APK is signed with a deliberately public sideload key kept in `android/signing`, so later versions install over it and keep your journal; get the APK only from this repository's releases.
+**Android (0.5, early).** Download `Pargar-0.5.1-android.apk` from the [Android release](https://github.com/Arian-Rostaei/Pargar/releases/tag/android-v0.5.1) on your phone and open it. Allow your browser or file manager to *Install unknown apps* when Android asks, and if Play Protect warns that it doesn't recognise the app, choose *More details → Install anyway* (it is not on Google Play). Needs Android 7.0+ on a 64-bit phone; it requests no permissions at all, not even internet. The APK is signed with a deliberately public sideload key kept in `android/signing`, so later versions install over it and keep your journal; get the APK only from this repository's releases.
 
 </div>
 

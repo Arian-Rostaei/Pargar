@@ -1,5 +1,5 @@
 Name:           pargar
-Version:        %{?pargar_version}%{!?pargar_version:0.4.2}
+Version:        %{?pargar_version}%{!?pargar_version:0.4.3}
 Release:        1%{?dist}
 Summary:        Options calculator and trade journal for Tehran, US and crypto options
 License:        GPL-3.0-or-later
@@ -36,6 +36,8 @@ rm -rf %{buildroot}%{_datadir}/licenses/pargar
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Arian_Rostaei.Pargar.svg
 
 %changelog
+* Wed Dec 30 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.4.3-1
+- No freeze when switching market, currency or language (settings applied in place, pages built lazily)
 * Tue Dec 29 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.4.2-1
 - Smooth typing: debounced recalculation and saving, faster American pricing
 * Tue Dec 29 2026 Arian Rostaei <Arian-Rostaei@users.noreply.github.com> - 0.4.1-1

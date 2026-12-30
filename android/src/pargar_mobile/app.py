@@ -358,7 +358,8 @@ class FormPage(Page):
         self.box.add(self.form.box)
         self.results = Results(ui)
         self.box.add(self.results.box)
-        self.recalc()
+        # نخستین محاسبه پس از رسم صفحه، تا صفحه بی‌درنگ دیده شود
+        app.defer(self._run)
 
     def on_field(self, key):
         self.schedule()
@@ -537,7 +538,7 @@ class StrategyPage(Page):
         self.status = ui.label("", size=13, dim=True)
         self.box.add(self.status)
         self.rebuild_list()
-        self.recalc()
+        app.defer(self._run)
 
     def key(self):
         return f"{self.st.market_key}/{self.st.product}"
@@ -732,7 +733,6 @@ class PargarApp(toga.App):
         self._pending = 0
         self._quiet = False
         self._ime = False
-        self._prebuild_handle = None
         self.apply_demo(PF.launch_extra("pargar_demo"))
         L.configure(self.st)
         self.main_window = toga.MainWindow(title=t("app.name"))
@@ -898,7 +898,8 @@ class PargarApp(toga.App):
 
     def rebuild(self):
         """پس از عوض شدن بازار، نوع قرارداد، واحد پول یا زبان: صفحه‌ها کنار گذاشته می‌شوند
-        و فقط صفحهٔ باز فوراً ساخته می‌شود؛ بقیه هنگام باز شدن (یا در زمان بیکاری)."""
+        و فقط صفحهٔ باز فوراً ساخته می‌شود؛ بقیه نخستین بار که باز شوند. (ساختن آن‌ها در زمان
+        بیکاری در شبیه‌ساز تا ۱٫۵ ثانیه رابط را قفل می‌کرد، پس انجام نمی‌شود.)"""
         import time
         t0 = time.perf_counter()
         flush_all()     # تایپ نیمه‌کاره پیش از ساختن دوبارهٔ صفحه ذخیره شود
@@ -909,7 +910,6 @@ class PargarApp(toga.App):
         self._sync_shell()
         self._phase(f"shell:{(time.perf_counter() - t0) * 1000:.0f}")
         self.pages = {}
-        self._cancel_prebuild()
         self.build_page(self.page_name)
         idx = self.tab_order.index(self.page_name)
         if self.tabs.current_tab.index != idx:
@@ -919,7 +919,6 @@ class PargarApp(toga.App):
             finally:
                 self._quiet = False
         self._run_demo()
-        self._schedule_prebuild()
 
     def _run_demo(self):
         if self.demo_preset:
@@ -949,30 +948,6 @@ class PargarApp(toga.App):
             self.demo_focus = None
         elif not getattr(self, "_benching", False):
             self.loop.call_later(1.0, _ready)
-
-    # --- ساختن صفحه‌های دیگر در زمان بیکاری (یکی‌یکی، نه هنگام تایپ یا باز بودن صفحه‌کلید)
-    def _cancel_prebuild(self):
-        if self._prebuild_handle is not None:
-            self._prebuild_handle.cancel()
-            self._prebuild_handle = None
-
-    def _schedule_prebuild(self, delay=1.5):
-        self._cancel_prebuild()
-        if all(n in self.pages for n in PAGES):
-            return
-        self._prebuild_handle = self.loop.call_later(delay, self._prebuild_one)
-
-    def _prebuild_one(self):
-        self._prebuild_handle = None
-        from pargar.debounce import _live
-        if self._ime or self._pending or any(d.pending for d in list(_live)):
-            self._schedule_prebuild(1.0)
-            return
-        for n in PAGES:
-            if n not in self.pages:
-                self.build_page(n)
-                break
-        self._schedule_prebuild(0.4)
 
     # --- صفحه‌کلید
     def _install_keyboard(self):
@@ -1149,6 +1124,9 @@ class PargarApp(toga.App):
             return
         if self.page_name not in self.pages:
             self.build_page(self.page_name)
+
+    def defer(self, fn):
+        self._later(fn)
 
     def _later(self, fn):
         """کار سنگین پس از رسم فریم بعدی، تا انتخاب کاربر فوراً روی صفحه دیده شود."""
