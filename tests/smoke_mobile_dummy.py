@@ -18,6 +18,7 @@ os.environ["HOME"] = tempfile.mkdtemp()
 import toga  # noqa: E402
 
 from pargar.core import markets as MK  # noqa: E402
+from pargar.debounce import flush_all  # noqa: E402
 from pargar.i18n import t  # noqa: E402
 from pargar_mobile import app as A  # noqa: E402
 
@@ -28,9 +29,28 @@ def main():
     app = A.main()
     loop = app.loop
 
+    async def idle(limit=5.0):
+        t0 = time.perf_counter()
+        while time.perf_counter() - t0 < limit:
+            await asyncio.sleep(0.02)
+            if not app._pending and set(app.pages) == set(A.PAGES):
+                return
+        errors.append(f"pages not all built in background: {sorted(app.pages)}")
+
     async def drive():
-        await asyncio.sleep(0.3)
-        assert set(app.pages) == {"calc"}, app.pages
+        await asyncio.sleep(0.05)
+        if "calc" not in app.pages:
+            errors.append("calc not built at startup")
+        # بقیهٔ زبانه‌ها در زمان بیکاری ساخته می‌شوند
+        await idle()
+        before = dict(app.pages)
+        for n in A.PAGES:
+            app.tabs.current_tab = app.tab_order.index(n)
+            await asyncio.sleep(0.02)
+        if any(app.pages[n] is not before[n] for n in A.PAGES):
+            errors.append("tab switch rebuilt a page")
+        app.tabs.current_tab = app.tab_order.index("calc")
+        await asyncio.sleep(0.05)
         rows = []
         for kind, val in [("market", "us"), ("market", "eurex"), ("ccy", "USD"), ("ccy", "IRR"),
                           ("lang", "en"), ("tab", "strategy"), ("market", "jpx"), ("lang", "fa"),
@@ -52,16 +72,34 @@ def main():
                 errors.append(f"market not applied {val}")
             if kind == "tab" and app.page_name != val:
                 errors.append(f"tab not applied {val}")
-        # فقط صفحهٔ باز ساخته می‌شود؛ بقیه هنگام باز شدن
-        await asyncio.sleep(0.5)
-        if set(app.pages) != {"journal"}:
-            errors.append(f"unexpected pages built: {sorted(app.pages)}")
+        # پس از عوض شدن بازار همهٔ صفحه‌ها دوباره (در پس‌زمینه) ساخته می‌شوند
+        old = dict(app.pages)
+        await idle()
         for n in A.PAGES:
             app.tabs.current_tab = app.tab_order.index(n)
             while app._pending:
                 await asyncio.sleep(0.005)
         if set(app.pages) != set(A.PAGES):
             errors.append(f"tabs not built on open: {sorted(app.pages)}")
+        if any(app.pages[n] is old.get(n) for n in A.PAGES if n != "journal"):
+            errors.append("stale page kept after market switch")
+        # صفحهٔ عیب‌یابی سرعت و آزمون درون‌برنامه‌ای
+        app.show_perf()
+        await app._perf_screen[1]()
+        txt = app.perf_text()
+        if "build" not in txt:
+            errors.append("perf report missing tab timings")
+        app.main_window.content = app.root
+        # محاسبه در رشتهٔ پس‌زمینه نتیجه را روی صفحه می‌گذارد
+        cp = app.pages["calc"]
+        cp.form.inputs["spot"].value = "12345"
+        flush_all()
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if not app._pending:
+                break
+        if not cp.results._parts:
+            errors.append("calc results not shown")
         # برچسب زبانه‌ها با زبان فارسی
         if app.tabs.content[len(A.PAGES) - 1].text != t("page.calc"):
             errors.append("tab labels not in RTL order")

@@ -684,3 +684,23 @@ STRINGS.update(_per_market("preset.", {
     "call_diagonal": "دیاگونال کال (قطری)", "put_diagonal": "دیاگونال پوت (قطری)"}, {
     "call_calendar": "Call calendar", "put_calendar": "Put calendar",
     "call_diagonal": "Call diagonal", "put_diagonal": "Put diagonal"}))
+
+# سرعت و عیب‌یابی (نسخهٔ اندروید)
+STRINGS.update({
+    "common.loading": {"fa": "در حال بارگذاری…", "en": "Loading…"},
+    "common.back": {"fa": "بازگشت", "en": "Back"},
+    "perf.menu": {"fa": "عیب‌یابی سرعت", "en": "Performance"},
+    "perf.title": {"fa": "عیب‌یابی سرعت", "en": "Performance"},
+    "perf.desc": {"fa": "زمان‌های اندازه‌گیری‌شده روی همین گوشی (میلی‌ثانیه). برای گزارش کندی از این صفحه عکس بگیرید.",
+                  "en": "Timings measured on this phone (milliseconds). Take a screenshot of this page to report slowness."},
+    "perf.run": {"fa": "اجرای آزمون سرعت", "en": "Run speed test"},
+    "perf.running": {"fa": "در حال آزمون…", "en": "Testing…"},
+    "perf.copy": {"fa": "رونوشت متن", "en": "Copy as text"},
+    "perf.copied": {"fa": "رونوشت شد", "en": "Copied"},
+    "perf.startup": {"fa": "شروع برنامه", "en": "App start"},
+    "perf.tabs": {"fa": "ساختن هر زبانه (نخستین بار)", "en": "Building each tab (first time)"},
+    "perf.switch": {"fa": "رفتن به زبانه (تا نمایش)", "en": "Switching tabs (until shown)"},
+    "perf.recalc": {"fa": "آخرین محاسبه (پس‌زمینه + نمایش)", "en": "Last recalculation (background + display)"},
+    "perf.layout": {"fa": "چیدمان", "en": "Layout"},
+    "perf.device": {"fa": "دستگاه", "en": "Device"},
+})

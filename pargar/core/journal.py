@@ -108,7 +108,8 @@ class Journal:
                  us_fees: MK.USFees | None = None, crypto_fees: MK.CryptoFees | None = None,
                  gen_fees: dict | None = None):
         self.path = str(path or default_path())
-        self.db = sqlite3.connect(self.path)
+        # check_same_thread=False: نسخهٔ اندروید محاسبه را در رشتهٔ پس‌زمینه انجام می‌دهد
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self._migrate()
         self.db.executescript(SCHEMA)

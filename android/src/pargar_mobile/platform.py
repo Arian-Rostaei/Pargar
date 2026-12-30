@@ -322,3 +322,54 @@ def chain_inputs(widgets) -> None:
                 n.setNextFocusDownId(natives[i + 1].getId())
     except Exception:  # noqa: BLE001
         traceback_print()
+
+
+def keep_tabs_attached(tabs) -> bool:
+    """Toga با هر عوض شدن زبانه ظرف صفحهٔ قبلی را از درخت نما جدا و صفحهٔ تازه را دوباره
+    وصل می‌کند (اندروید همهٔ نماهای آن را از نو اندازه می‌گیرد). اینجا هر صفحه یک بار وصل
+    می‌شود و پس از آن فقط پیدا/پنهان (VISIBLE/GONE) می‌شود."""
+    if not is_android():
+        return False
+    try:
+        from android.view import View
+        impl = tabs._impl
+
+        def set_current_tab_index(index, programmatic=True):
+            if index >= impl.max_items:
+                return
+            option = impl.options[index]
+            w = option.widget
+            for o in impl.options:
+                ow = o.widget
+                if ow is not w and ow.container is impl and ow.native_toplevel.getVisibility() != View.GONE:
+                    ow.native_toplevel.setVisibility(View.GONE)
+            if w.container is impl:
+                impl.content = w
+                if w.native_toplevel.getVisibility() != View.VISIBLE:
+                    w.native_toplevel.setVisibility(View.VISIBLE)
+            else:
+                impl.content = w
+                w.container = impl
+            w.interface.refresh()
+            if programmatic and option.menu_item is not None:
+                option.menu_item.setChecked(True)
+            impl.interface.on_select()
+        impl.set_current_tab_index = set_current_tab_index
+        return True
+    except Exception:  # noqa: BLE001
+        traceback_print()
+        return False
+
+
+def copy_text(label: str, text: str) -> bool:
+    """متن را در کلیپ‌بورد اندروید می‌گذارد."""
+    if not is_android():
+        return False
+    try:
+        from android.content import ClipData, Context
+        cm = activity().getSystemService(Context.CLIPBOARD_SERVICE)
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        return True
+    except Exception:  # noqa: BLE001
+        traceback_print()
+        return False

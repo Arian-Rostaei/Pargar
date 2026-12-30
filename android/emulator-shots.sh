@@ -37,6 +37,29 @@ shot() {
 adb shell cmd uimode night no
 # نخستین اجرا کتابخانهٔ پایتون را باز می‌کند و کندتر است
 shot warmup "lang=fa"
+
+# آزمون سرعت درون‌برنامه‌ای (همان دکمهٔ صفحهٔ «عیب‌یابی سرعت») و عکس آن صفحه
+perf_shot() {
+  shot "$1" "$2"
+  adb logcat -d -s python.stdout:I | sed -n '/PARGAR_PERF_REPORT/,$p' | sed 's/^.*python.stdout: //' > "$OUT/$1.txt"
+  adb logcat -d -s python.stdout:I | grep -o "PARGAR_PERF .*" >> "$OUT/perf-events.txt"
+  cat "$OUT/$1.txt"
+}
+perf_shot pargar-android-12-en-performance "lang=en;market=tse;ccy=native;page=calc;perf=1"
+if [ "${PERF_ONLY:-0}" = "1" ]; then
+  perf_shot pargar-android-13-fa-performance "lang=fa;market=us;ccy=native;page=strategy;preset=iron_condor;perf=1"
+  bench() {
+    adb shell am force-stop "$APP_ID"; adb logcat -c
+    adb shell am start -W -n "$ACT" --es pargar_demo "'$1'"
+    wait_ready
+    adb logcat -d -s python.stdout:I | grep -E "PARGAR_BENCH|PARGAR_SWITCH" | tee -a "$OUT/typing-bench.txt"
+  }
+  bench "lang=fa;market=tse;ccy=native;page=calc;switch=tab:strategy,tab:margin,tab:fees,tab:journal,tab:calc,tab:strategy,market:us,tab:calc"
+  bench "lang=en;market=us;ccy=native;page=strategy;preset=iron_condor;bench=spot:102.5"
+  rm -f "$OUT/warmup.png"
+  ls -la "$OUT"
+  exit 0
+fi
 shot pargar-android-1-fa-tehran-calc "lang=fa;market=tse;ccy=native;page=calc"
 shot pargar-android-2-fa-tehran-calc-results "lang=fa;market=tse;ccy=native;page=calc;focus=results"
 shot pargar-android-3-en-us-strategy-chart "lang=en;market=us;ccy=native;page=strategy;preset=iron_condor;focus=chart"
@@ -99,6 +122,8 @@ adb shell dumpsys window | grep -E "mCurrentFocus|mInputMethodTarget" | head -3
 # سنجش زمان عوض کردن بازار، واحد پول و زبان
 bench "lang=fa;market=tse;ccy=native;page=calc;switch=market:us,market:eurex,ccy:USD,ccy:IRR,lang:en,lang:fa,tab:strategy"
 bench "lang=fa;market=tse;ccy=native;page=strategy;switch=market:us,ccy:IRR,lang:en,tab:calc"
+# رفتن میان زبانه‌ها (پس از ساخته شدن همه در زمان بیکاری)
+bench "lang=fa;market=tse;ccy=native;page=calc;switch=tab:strategy,tab:margin,tab:fees,tab:journal,tab:calc,tab:strategy,tab:journal"
 grep PARGAR_SWITCH "$OUT/typing-bench.txt" > "$OUT/switch-bench.txt" || true
 shot pargar-android-10-fa-after-switch "lang=fa;market=tse;ccy=native;page=calc;switch=market:us"
 adb shell cmd uimode night yes

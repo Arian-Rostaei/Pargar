@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import os
 import traceback
 from pathlib import Path
 
@@ -22,8 +23,11 @@ from pargar.i18n import t
 from pargar.state import AppState
 
 from . import logic as L
+from . import perf
 from . import platform as PF
 from .chart import PayoffChart
+
+perf.install_layout_batching()
 
 FONT = "Vazirmatn"
 PAGES = ("calc", "strategy", "margin", "fees", "journal")
@@ -134,61 +138,75 @@ class UI:
 
 
 class Form:
-    """فیلدهای ورودی یک صفحه (از logic.Field)."""
+    """فیلدهای ورودی یک صفحه (از logic.Field).
 
-    def __init__(self, ui: UI, fields: list[L.Field], on_change, on_rate=None):
+    برای کم کردن ویجت‌ها هر فیلد جعبهٔ جدا ندارد (برچسب و خانه مستقیم در جعبهٔ فرم‌اند).
+    lazy=True: ساختن در steps() گام به گام انجام می‌شود (برای ساختن صفحه در چند تکه)."""
+
+    def __init__(self, ui: UI, fields: list[L.Field], on_change, on_rate=None, lazy=False):
         self.ui = ui
+        self.field_list = fields
         self.fields = {f.key: f for f in fields}
         self.on_change = on_change
         self.on_rate = on_rate
         self.inputs: dict[str, object] = {}
         self.hints: dict[str, toga.Label] = {}
-        self.rows: dict[str, toga.Box] = {}
+        self.rows: dict[str, object] = {}
+        self._errors: dict[str, str | None] = {}
         self._quiet = False
         self.box = ui.col()
-        for f in fields:
-            self.box.add(self._build(f))
+        if not lazy:
+            for _ in self.steps():
+                pass
+
+    def steps(self):
+        for f in self.field_list:
+            for w in self._build(f):
+                self.box.add(w)
+            yield
         # «بعدی» در صفحه‌کلید به خانهٔ بعدی می‌رود، «تمام» صفحه‌کلید را می‌بندد (و محاسبه انجام می‌شود)
-        texts = [self.inputs[f.key] for f in fields if f.kind in ("num", "text", "rate") and f.visible]
+        texts = [self.inputs[f.key] for f in self.field_list if f.kind in ("num", "text", "rate") and f.visible]
         for w in texts:
             w.on_lose_focus = lambda _w: flush_all()
         PF.chain_inputs(texts)
 
-    def _build(self, f: L.Field) -> toga.Box:
+    def _build(self, f: L.Field) -> list:
         ui = self.ui
+        top = 6
         if f.kind == "choice":
             w = toga.Selection(items=f.options, style=ui.S(flex=1, font_size=14),
                                on_change=lambda _w, k=f.key: self._changed(k))
             if f.default:
                 w.value = f.options[int(f.default)]
-            box = ui.col([ui.label(f.label, size=13, dim=True), w], margin=(6, 0))
+            out = [ui.label(f.label, size=13, dim=True, margin=(top, 0, 0, 0)), w]
         elif f.kind == "switch":
             w = toga.Switch("", on_change=lambda _w, k=f.key: self._changed(k), style=ui.S())
             w.value = f.default in ("1", "true")
-            box = ui.row([ui.label(f.label, flex=1, wrap=72), w], margin=(6, 0))
+            out = [ui.row([ui.label(f.label, flex=1, wrap=72), w], margin=(top, 0, 0, 0))]
         elif f.kind == "rate":
             w = toga.TextInput(value=f.default, style=ui.S(flex=1, font_size=15, text_align=LEFT),
                                on_change=lambda _w, k=f.key: self._changed(k))
             PF.numeric_input(w)
-            unit = ui.label(fmt.ccy_name(f.pair[1]), margin=(0, 8), wrap=None)
-            box = ui.col([ui.label(f.label, size=13, dim=True), ui.row([w, unit])], margin=(6, 0))
+            # واحد (ارز مقصد) در خود برچسب، بی جعبه و برچسب جدا کنار خانه
+            out = [ui.label(f"{f.label} … {fmt.ccy_name(f.pair[1])}", size=13, dim=True,
+                            margin=(top, 0, 0, 0)), w]
         else:
             w = toga.TextInput(value=f.default, style=ui.S(flex=1, font_size=15,
                                                            text_align=LEFT if f.kind == "num" else ui.start),
                                on_change=lambda _w, k=f.key: self._changed(k))
             if f.kind == "num":
                 PF.numeric_input(w)
-            box = ui.col([ui.label(f.label, size=13, dim=True), w], margin=(6, 0))
+            out = [ui.label(f.label, size=13, dim=True, margin=(top, 0, 0, 0)), w]
         if f.hint:
             h = ui.label(f.hint, size=12, dim=True)
             self.hints[f.key] = h
-            box.add(h)
+            out.append(h)
         self.inputs[f.key] = w
-        self.rows[f.key] = box
+        self.rows[f.key] = out[0]
         if not f.visible:
-            box.style.visibility = "hidden"
-            box.style.display = "none"
-        return box
+            for x in out:
+                x.style.display = "none"
+        return out
 
     def _changed(self, key):
         if self._quiet:
@@ -224,57 +242,80 @@ class Form:
         finally:
             self._quiet = False
 
+    def set_error(self, key, msg):
+        if self._errors.get(key) != msg:
+            self._errors[key] = msg
+            PF.set_error(self.inputs[key], msg)
+
     def set_hint(self, key, text):
         if key in self.hints:
             self.ui.set_text(self.hints[key], text)
 
     def mark(self, bad: str | None):
+        """نشانهٔ خطا فقط وقتی عوض شود به اندروید فرستاده می‌شود (نه برای همهٔ خانه‌ها در هر محاسبه)."""
         for k, f in self.fields.items():
             if f.kind in ("num", "text", "rate"):
-                PF.set_error(self.inputs[k], "!" if k == bad else None)
+                want = "!" if k == bad else None
+                if self._errors.get(k) != want:
+                    self._errors[k] = want
+                    PF.set_error(self.inputs[k], want)
 
 
 class Results:
-    """بخش‌های خروجی (عنوان، توضیح و ردیف‌های برچسب/مقدار)."""
+    """بخش‌های خروجی (عنوان، توضیح و جدول برچسب/مقدار).
+
+    هر بخش فقط دو برچسب چندسطری کنار هم دارد (ستون عنوان‌ها و ستون مقدارها) به‌جای یک جعبه
+    و دو برچسب برای هر ردیف؛ شکستن عنوان‌های بلند را خود برنامه انجام می‌دهد و به همان
+    اندازه سطر خالی در ستون مقدار می‌گذارد (وزیرمتن معمولی و پررنگ ارتفاع سطر یکسان دارند)."""
 
     def __init__(self, ui: UI):
         self.ui = ui
         self.box = ui.col()
         self._shape = None
-        self._values: list[toga.Label] = []
-        self._descs: list[toga.Label] = []
+        self._parts: list[tuple[toga.Label, toga.Label, toga.Label]] = []
+
+    def _columns(self, rows) -> tuple[str, str]:
+        ui = self.ui
+        if not rows:
+            return "", ""
+        room = max(max(L.text_width(v, 14 * PT * 1.05) for _, v in rows) + 16, 80)
+        width = ui.content_w - room
+        keys, vals = [], []
+        for k, v in rows:
+            kw = L.wrap_text(k, width, 14 * PT)
+            keys.append(kw)
+            vals.append(v + "\n" * kw.count("\n"))
+        return "\n".join(keys), "\n".join(vals)
 
     def show(self, sections: list[L.Section]):
-        shape = tuple((s.title, tuple(r[0] for r in s.rows)) for s in sections)
-        if shape == self._shape:
-            vals = [v for s in sections for _, v in s.rows]
-            for lbl, v in zip(self._values, vals):
-                if lbl.text != v:
-                    lbl.text = v
-            for lbl, s in zip(self._descs, sections):
-                self.ui.set_text(lbl, s.desc)
-            return
-        self._shape = shape
-        ui = self.ui
-        self.box.clear()
-        self._values, self._descs = [], []
-        for s in sections:
-            self.box.add(ui.title(s.title))
-            d = ui.label(s.desc, size=12, dim=True)
-            self._descs.append(d)
-            self.box.add(d)
-            for k, v in s.rows:
-                val = ui.label(v, size=14, bold=True, align=ui.end, flex=1, wrap=None)
-                self._values.append(val)
-                # جای مقدار (پررنگ) کنار عنوان؛ عنوان بلند در چند سطر می‌شکند
-                room = max(L.text_width(v, 14 * PT * 1.05) + 10, 80)
-                self.box.add(ui.row([ui.label(k, size=14, flex=1, wrap=room,
-                                              margin=(0, 6, 0, 0) if not ui.rtl else (0, 0, 0, 6)),
-                                     val], margin=(5, 0), align_items="start"))
+        shape = tuple((s.title, len(s.rows)) for s in sections)
+        if shape != self._shape:
+            self._shape = shape
+            ui = self.ui
+            self.box.clear()
+            self._parts = []
+            for s in sections:
+                title = ui.title(s.title)
+                d = ui.label("", size=12, dim=True)
+                keys = ui.label("", size=14, flex=1, wrap=None)
+                vals = ui.label("", size=14, bold=True, align=ui.end, wrap=None,
+                                margin=(0, 0, 0, 6) if not ui.rtl else (0, 6, 0, 0))
+                self.box.add(title, d, ui.row([keys, vals], margin=(5, 0), align_items="start"))
+                self._parts.append((d, keys, vals))
+        for (d, keys, vals), s in zip(self._parts, sections):
+            self.ui.set_text(d, s.desc)
+            kt, vt = self._columns(s.rows)
+            if keys.text != kt:
+                keys.text = kt
+            if vals.text != vt:
+                vals.text = vt
 
 
 class Page:
-    """صفحهٔ ساده: فرم ورودی + نتیجه."""
+    """صفحهٔ ساده: فرم ورودی + نتیجه.
+
+    ساختن ویجت‌ها در build() گام به گام انجام می‌شود (برنامه میان گام‌ها فرصت رسم دارد)؛
+    محاسبه در رشتهٔ پس‌زمینه (prepare → compute) و فقط اعمال نتیجه روی رشتهٔ رابط."""
 
     name = ""
 
@@ -285,30 +326,60 @@ class Page:
         self._recalc_later = debouncer(self._run)
         self._rate_later = debouncer(self._commit_rate)
         self._pending_rate = None
+        self._gen = 0
         self.box = self.ui.col(margin=(4, 14, 24, 14))
         self.scroll = None      # ظرف لغزندهٔ زبانه (برنامه می‌گذارد)
+
+    def build(self):
+        """گام‌های ساختن صفحه (generator)."""
+        return
+        yield
+
+    def after_build(self):
+        """پس از وصل شدن صفحه به زبانه: نخستین محاسبه."""
+        self.app.defer(self._run)
 
     def schedule(self, *_):
         """هر کلید فقط زمان‌سنج را از نو شروع می‌کند؛ محاسبه ۲۵۰ میلی‌ثانیه پس از آخرین کلید."""
         self._recalc_later.trigger()
 
+    def prepare(self):
+        """روی رشتهٔ رابط: ورودی‌ها را می‌خواند و (compute, apply) برمی‌گرداند یا None."""
+        return None
+
     def _run(self):
+        """محاسبه در پس‌زمینه؛ نتیجهٔ کهنه (اگر در این فاصله ورودی عوض شده) کنار گذاشته می‌شود."""
+        self._gen += 1
+        gen = self._gen
         try:
-            self.recalc()
+            job = self.prepare()
         except Exception:  # noqa: BLE001
             traceback.print_exc()
+            return
+        if job is None:
+            return
+        compute, apply = job
+
+        def done(res):
+            if gen == self._gen:
+                apply(res)
+        self.app.run_bg(self.name, compute, done)
 
     def recalc(self):
-        pass
+        """همان محاسبه، هم‌زمان (برای آزمون‌ها و سنجش)."""
+        job = self.prepare()
+        if job is not None:
+            compute, apply = job
+            apply(_safe(compute))
 
     def on_rate(self, form: Form, f: L.Field):
         """نرخ روز ارز تایپ شد: فقط بررسی؛ ذخیره در دیسک و به‌روزرسانی صفحه‌های دیگر پس از توقف تایپ."""
         text = form.inputs[f.key].value
         if not L.rate_text_ok(f.pair, text):
-            PF.set_error(form.inputs[f.key], "!")
+            form.set_error(f.key, "!")
             self._rate_later.cancel()
             return
-        PF.set_error(form.inputs[f.key], None)
+        form.set_error(f.key, None)
         self._pending_rate = (form, f, text)
         self._rate_later.trigger()
 
@@ -320,7 +391,7 @@ class Page:
         try:
             info = L.set_rate(self.st, f.pair, text)
         except ValueError:
-            PF.set_error(form.inputs[f.key], "!")
+            form.set_error(f.key, "!")
             return
         form.set_hint(f.key, L.rate_hint(info))
         self.after_rate(form, f)
@@ -344,22 +415,34 @@ class Page:
         return [self.form] if getattr(self, "form", None) else []
 
 
+def _safe(fn):
+    """نتیجهٔ محاسبه یا خطای ورودی (به‌جای پرتاب، تا از رشتهٔ پس‌زمینه برگردد)."""
+    try:
+        return fn()
+    except ValueError as e:     # FieldError هم ValueError است
+        return e
+
+
 class FormPage(Page):
     fields_fn = None
     calc_fn = None
     desc_fn = None
 
-    def __init__(self, app):
-        super().__init__(app)
+    def build(self):
         ui = self.ui
         if self.desc_fn:
             self.box.add(ui.label(type(self).desc_fn(self.st), size=12, dim=True, margin=(8, 0, 0, 0)))
-        self.form = Form(ui, type(self).fields_fn(self.st), self.on_field, self.on_rate)
+        self.form = Form(ui, type(self).fields_fn(self.st), self.on_field, self.on_rate, lazy=True)
         self.box.add(self.form.box)
+        yield
+        yield from self.form.steps()
         self.results = Results(ui)
         self.box.add(self.results.box)
-        # نخستین محاسبه پس از رسم صفحه، تا صفحه بی‌درنگ دیده شود
-        app.defer(self._run)
+        yield from self.build_more()
+
+    def build_more(self):
+        return
+        yield
 
     def on_field(self, key):
         self.schedule()
@@ -367,14 +450,15 @@ class FormPage(Page):
     def compute(self, vals):
         return type(self).calc_fn(self.st, vals)
 
-    def recalc(self):
+    def prepare(self):
         vals = self.form.values()
-        try:
-            out = self.compute(vals)
-        except L.FieldError as e:
-            self.form.mark(e.key)
+        return (lambda: self.compute(vals)), self.apply
+
+    def apply(self, out):
+        if isinstance(out, L.FieldError):
+            self.form.mark(out.key)
             return
-        except ValueError:
+        if isinstance(out, Exception):
             return
         self.form.mark(None)
         if isinstance(out, tuple):
@@ -398,8 +482,8 @@ class MarginPage(FormPage):
     desc_fn = staticmethod(L.margin_desc)
 
     def __init__(self, app):
-        self._save_later = debouncer(self._save_coeffs)
         super().__init__(app)
+        self._save_later = debouncer(self._save_coeffs)
 
     def _save_coeffs(self):
         try:
@@ -421,9 +505,12 @@ class FeesPage(FormPage):
     desc_fn = staticmethod(lambda st: t("fees.trade_desc"))
 
     def __init__(self, app):
+        super().__init__(app)
         self._fees_pending = {}
         self._fees_later = debouncer(self._save_fees)
-        super().__init__(app)
+        self.rates_usd = self.rates_direct = self.fee_form = None
+
+    def build_more(self):
         ui = self.ui
         self.box.add(ui.divider())
         self.box.add(ui.title(t("settings.title")))
@@ -431,12 +518,14 @@ class FeesPage(FormPage):
         usd, direct = L.rate_fields(self.st)
         self.box.add(ui.title(t("settings.rates_usd")))
         self.box.add(ui.label(t("settings.rates_sub"), size=12, dim=True))
-        self.rates_usd = Form(ui, usd, self.on_field, self.on_rate)
+        self.rates_usd = Form(ui, usd, self.on_field, self.on_rate, lazy=True)
         self.box.add(self.rates_usd.box)
+        yield from self.rates_usd.steps()
         self.box.add(ui.title(t("settings.rates_direct")))
         self.box.add(ui.label(t("settings.rates_direct_sub"), size=12, dim=True))
-        self.rates_direct = Form(ui, direct, self.on_field, self.on_rate)
+        self.rates_direct = Form(ui, direct, self.on_field, self.on_rate, lazy=True)
         self.box.add(self.rates_direct.box)
+        yield from self.rates_direct.steps()
         fee_fields = L.settings_fee_fields(self.st)
         if fee_fields:
             title = (t("settings.gen_fees", market=t("market." + self.st.market_key))
@@ -444,11 +533,12 @@ class FeesPage(FormPage):
             self.box.add(ui.title(title))
             if self.st.market_key in MK.GENERIC:
                 self.box.add(ui.label(t("settings.gen_fees_sub"), size=12, dim=True))
-            self.fee_form = Form(ui, fee_fields, self.on_fee)
+            self.fee_form = Form(ui, fee_fields, self.on_fee, lazy=True)
             self.box.add(self.fee_form.box)
+            yield from self.fee_form.steps()
 
     def forms(self):
-        return [self.form, self.rates_usd, self.rates_direct]
+        return [f for f in (getattr(self, "form", None), self.rates_usd, self.rates_direct) if f]
 
     def after_rate(self, form, f):
         # نرخ یک جفت روی نرخ‌های دیگر (از راه دلار) اثر دارد
@@ -464,9 +554,9 @@ class FeesPage(FormPage):
         try:
             if fmt.pnum(text) < 0:
                 raise ValueError
-            PF.set_error(self.fee_form.inputs[key], None)
+            self.fee_form.set_error(key, None)
         except ValueError:
-            PF.set_error(self.fee_form.inputs[key], "!")
+            self.fee_form.set_error(key, "!")
             return
         self._fees_pending[key] = text
         self._fees_later.trigger()
@@ -477,39 +567,45 @@ class FeesPage(FormPage):
             try:
                 L.save_fee(self.st, key, text)
             except ValueError:
-                PF.set_error(self.fee_form.inputs[key], "!")
+                self.fee_form.set_error(key, "!")
         self._run()
 
 
 class StrategyPage(Page):
     name = "strategy"
 
-    def __init__(self, app):
-        super().__init__(app)
+    def build(self):
         ui = self.ui
         st = self.st
+        app = self.app
         self.v = fmt.variant()
         self.legs = [L.leg_from_dict(d) for d in app.saved_legs.get(self.key(), [])]
         self.box.add(ui.label(L.inputs_desc() + t("sep") + L.style_info(st.market()), size=12, dim=True,
                               margin=(8, 0, 0, 0)))
-        self.form = Form(ui, L.strategy_fields(st), lambda k: self.schedule(), self.on_rate)
+        self.form = Form(ui, L.strategy_fields(st), lambda k: self.schedule(), self.on_rate, lazy=True)
         self.box.add(self.form.box)
+        yield
+        yield from self.form.steps()
 
         self.box.add(ui.title(t("strategy.legs")))
         self.preset = toga.Selection(items=L.preset_names(), on_change=self.on_preset,
-                                     style=ui.S(flex=1, font_size=14))
-        self.box.add(ui.row([self.preset], margin=(4, 0)))
+                                     style=ui.S(flex=1, font_size=14, margin=(4, 0)))
+        self.box.add(self.preset)
         self.legs_box = ui.col()
         self.box.add(self.legs_box)
         self.box.add(ui.row([ui.button("+ " + t("strategy.add_leg"), lambda _w: self.app.edit_leg(self, None), flex=1),
                              ui.button(t("strategy.clear"), lambda _w: self.set_legs([]), flex=1,
                                        margin=(4, 0, 4, 8) if not ui.rtl else (4, 8, 4, 0))]))
+        self.rebuild_list()
+        yield
 
         self.box.add(ui.title(t("strategy.chart")))
         self.chart_desc = ui.label("", size=12, dim=True)
         self.box.add(self.chart_desc)
         self.chart = PayoffChart(app.font, app.dark)
-        self.box.add(ui.row([self.chart.canvas], margin=(6, 0)))
+        self.chart.canvas.style.margin = (6, 0)
+        self.box.add(self.chart.canvas)
+        yield
 
         # اگر چه می‌شد
         self.box.add(ui.title(t("whatif.title")))
@@ -528,6 +624,7 @@ class StrategyPage(Page):
         self.box.add(ui.button(t("common.reset"), self.reset_whatif))
         self.results = Results(ui)
         self.box.add(self.results.box)
+        yield
 
         self.box.add(ui.divider())
         self.box.add(ui.title(t("strat.send_title")))
@@ -537,8 +634,6 @@ class StrategyPage(Page):
         self.box.add(ui.button(t("strat.to_journal").rstrip("…"), self.send))
         self.status = ui.label("", size=13, dim=True)
         self.box.add(self.status)
-        self.rebuild_list()
-        app.defer(self._run)
 
     def key(self):
         return f"{self.st.market_key}/{self.st.product}"
@@ -591,15 +686,20 @@ class StrategyPage(Page):
         return (round(self.sliders["days"][0].value), round(self.sliders["iv"][0].value) / 100,
                 round(self.sliders["spot"][0].value) / 100)
 
-    def recalc(self):
-        try:
-            fwd, ivs, sm = self.whatif()
-            res = L.strategy_eval(self.st, self.form.values(), self.legs, fwd, ivs, sm)
-        except L.FieldError as e:
-            self.form.mark(e.key)
+    def prepare(self):
+        fwd, ivs, sm = self.whatif()
+        vals = self.form.values()
+        legs = list(self.legs)
+        st = self.st
+        return (lambda: (L.strategy_eval(st, vals, legs, fwd, ivs, sm), fwd, ivs, sm)), self.apply
+
+    def apply(self, out):
+        if isinstance(out, L.FieldError):
+            self.form.mark(out.key)
             return
-        except ValueError:
+        if isinstance(out, Exception):
             return
+        res, fwd, ivs, sm = out
         self.form.mark(None)
         sl = self.sliders["days"][0]
         hi = max(res.max_days, 1)
@@ -607,9 +707,11 @@ class StrategyPage(Page):
             sl.max = hi
             sl.tick_count = hi + 1
         fwd = min(fwd, res.max_days)
-        self.sliders["days"][1].text = fmt.fnum(fwd)
-        self.sliders["iv"][1].text = ("+" if ivs > 0 else "") + fmt.fnum(ivs * 100)
-        self.sliders["spot"][1].text = fmt.fpct(sm * 100, 0)
+        for key, text in (("days", fmt.fnum(fwd)), ("iv", ("+" if ivs > 0 else "") + fmt.fnum(ivs * 100)),
+                          ("spot", fmt.fpct(sm * 100, 0))):
+            lbl = self.sliders[key][1]
+            if lbl.text != text:
+                lbl.text = text
         self.ui.set_text(self.chart_desc, res.chart_desc)
         self.chart.set_data(res.expiry, res.today, res.spot, res.band)
         self.results.show(res.sections)
@@ -630,16 +732,14 @@ class StrategyPage(Page):
 class JournalPage(Page):
     name = "journal"
 
-    def __init__(self, app):
-        super().__init__(app)
+    def build(self):
         ui = self.ui
         self.summary = Results(ui)
         self.box.add(self.summary.box)
         self.status = ui.label("", size=13, dim=True)
-        self.add_btn = ui.button("+ " + t("journal.add"), self.toggle_form)
+        self.add_btn = ui.button("+ " + t("journal.add"), self.toggle_form, flex=1)
         self.box.add(ui.row([self.add_btn, ui.button(t("journal.export"), self.export, flex=1,
                                                      margin=(4, 0, 4, 8) if not ui.rtl else (4, 8, 4, 0))]))
-        self.add_btn.style.flex = 1
         self.box.add(self.status)
         self.form_box = ui.col()
         self.box.add(self.form_box)
@@ -650,7 +750,12 @@ class JournalPage(Page):
         self.box.add(ui.title(t("journal.trades")))
         self.tr_box = ui.col()
         self.box.add(self.tr_box)
-        self.reload()
+        self._shown = None
+        yield
+        self.apply(_safe(self._read()))
+
+    def after_build(self):
+        pass    # داده‌ها هنگام ساختن خوانده شدند
 
     def forms(self):
         return []
@@ -683,17 +788,33 @@ class JournalPage(Page):
         self.ui.set_text(self.status, t("journal.added"))
         self.reload()
 
+    def _read(self):
+        st = self.st
+        return lambda: (L.journal_summary(st), L.journal_positions(st), L.journal_trades(st))
+
+    def prepare(self):
+        return self._read(), self.apply
+
     def reload(self):
+        """خواندن دفتر (SQLite) در پس‌زمینه، ساختن فهرست روی رشتهٔ رابط."""
+        self._run()
+
+    def apply(self, out):
+        if isinstance(out, Exception):
+            return
+        summary, ps, trs = out
         ui = self.ui
-        self.summary.show([L.journal_summary(self.st)])
+        self.summary.show([summary])
+        if (ps, trs) == self._shown:
+            return      # فهرست همان است: ویجت‌ها دوباره ساخته نمی‌شوند
+        self._shown = (ps, trs)
         self.pos_box.clear()
-        ps = L.journal_positions(self.st)
         if not ps:
             self.pos_box.add(ui.label(t("journal.no_positions"), dim=True))
         for title, sub in ps:
-            self.pos_box.add(ui.col([ui.label(title, bold=True), ui.label(sub, size=12, dim=True)], margin=(4, 0)))
+            self.pos_box.add(ui.label(title, bold=True, margin=(4, 0, 0, 0)))
+            self.pos_box.add(ui.label(sub, size=12, dim=True, margin=(0, 0, 4, 0)))
         self.tr_box.clear()
-        trs = L.journal_trades(self.st)
         if not trs:
             self.tr_box.add(ui.label(t("journal.no_trades"), dim=True))
         for tid, title, sub in trs:
@@ -718,8 +839,18 @@ class JournalPage(Page):
             self.ui.set_text(self.status, str(e))
 
 
+PAGE_CLASSES = {c.name: c for c in (CalcPage, StrategyPage, MarginPage, FeesPage, JournalPage)}
+
+
 class PargarApp(toga.App):
     def startup(self):
+        import time
+        self._t_start = time.perf_counter()
+        perf.install_android()
+        age = perf.process_age_ms()
+        if age is not None:
+            perf.event("process_to_startup", age)
+        perf.event("import_to_startup", perf.ms(perf.T_IMPORT))
         data = Path(self.paths.data)
         data.mkdir(parents=True, exist_ok=True)
         self.st = AppState(data / "journal.db")
@@ -729,6 +860,12 @@ class PargarApp(toga.App):
         self.saved_legs = self._load_ui_state()
         self.page_name = "calc"
         self.pages = {}
+        self._building = {}     # صفحه‌هایی که ساختنشان (گام به گام) شروع شده
+        self._stale = set()     # زبانه‌هایی که هنوز صفحهٔ کهنه (پیش از عوض شدن بازار/زبان) دارند
+        self._pump_on = False
+        self._pump_delayed = False
+        self._bg_ok_at = 0.0
+        self._executor = None
         self._icons = {}
         self._pending = 0
         self._quiet = False
@@ -739,13 +876,23 @@ class PargarApp(toga.App):
         PF.force_ltr_layout()
         self.lang_cmd = toga.Command(self.toggle_lang, text="EN", order=1)
         self.about_cmd = toga.Command(self.about, text="", group=toga.Group.COMMANDS, order=2)
-        self.commands.add(self.about_cmd)
+        self.perf_cmd = toga.Command(self.show_perf, text="", group=toga.Group.COMMANDS, order=3)
+        self.commands.add(self.about_cmd, self.perf_cmd)
         self.main_window.toolbar.add(self.lang_cmd)
         self.on_exit = self._on_exit
         self._build_shell()
+        PF.keep_tabs_attached(self.tabs)
         self.rebuild()
         self.main_window.show()
         self._install_keyboard()
+        perf.event("startup_python", perf.ms(self._t_start))
+        PF.after_frame(lambda: PF.after_frame(self._first_frame))
+
+    def _first_frame(self):
+        perf.event("startup_first_frame", perf.ms(self._t_start))
+        age = perf.process_age_ms()
+        if age is not None:
+            perf.event("process_to_first_frame", age)
 
     def _on_exit(self, *_):
         flush_all()
@@ -759,6 +906,7 @@ class PargarApp(toga.App):
         self.demo_bench = None
         self.demo_tap = None
         self.demo_switch = None
+        self.demo_perf = None
         if not spec:
             return
         kv = dict(p.split("=", 1) for p in spec.split(";") if "=" in p)
@@ -785,6 +933,7 @@ class PargarApp(toga.App):
         self.demo_bench = kv.get("bench")
         self.demo_tap = kv.get("tap")
         self.demo_switch = kv.get("switch")
+        self.demo_perf = kv.get("perf")
         if kv.get("whatif"):
             self.demo_whatif = [float(x) for x in kv["whatif"].split(",")]
 
@@ -817,8 +966,11 @@ class PargarApp(toga.App):
         if len(self._p_names) < 2:
             self.p_row.style.display = "none"
         self.header_box = ui.col([self.top_row, self.p_row], margin=(4, 10, 2, 10))
-        self.holders = [toga.ScrollContainer(horizontal=False, style=Pack(flex=1)) for _ in PAGES]
         self.tab_order = self._order()
+        # هر زبانه تا آماده شدن صفحه‌اش «در حال بارگذاری…» نشان می‌دهد، هیچ‌گاه صفحهٔ خالی
+        self.loading = {n: self._loading_box() for n in PAGES}
+        self.holders = [toga.ScrollContainer(horizontal=False, content=self.loading[n], style=Pack(flex=1))
+                        for n in self.tab_order]
         self.tabs = toga.OptionContainer(
             content=[toga.OptionItem(t("page." + n), h, icon=self._tab_icon(n))
                      for n, h in zip(self.tab_order, self.holders)],
@@ -826,6 +978,23 @@ class PargarApp(toga.App):
         self.root = toga.Box(children=[self.header_box, self.tabs], style=Pack(direction=COLUMN, flex=1))
         self._shell_lang = i18n.lang()
         self.main_window.content = self.root
+
+    def _loading_box(self):
+        ui = self.ui
+        lbl = ui.label(t("common.loading"), size=15, dim=True, align="center", wrap=None, flex=1)
+        spin = toga.ActivityIndicator(running=True, style=Pack(margin=(0, 8)))
+        box = ui.row([spin, lbl], margin=(48, 24))
+        box._pg_label = lbl
+        return box
+
+    def _show_loading(self, name):
+        """صفحهٔ کهنه یا خالی جای خود را به نشانهٔ بارگذاری می‌دهد."""
+        holder = self.holders[self.tab_order.index(name)]
+        box = self.loading[name]
+        self.ui.set_text(box._pg_label, t("common.loading"))
+        if holder.content is not box:
+            holder.content = box
+        self._stale.discard(name)
 
     def _order(self):
         order = list(PAGES)
@@ -847,7 +1016,11 @@ class PargarApp(toga.App):
                 d = RTL if ui.rtl else LTR
                 for w in (self.m_sel, self.c_sel, self.p_sel, self.top_row, self.p_row, self.header_box):
                     w.style.text_direction = d
+                old_order = self.tab_order
                 self.tab_order = self._order()
+                if old_order != self.tab_order:
+                    # ظرف‌ها جای خود را نگه می‌دارند؛ نام صفحه‌ها برعکس می‌شود
+                    self.loading = {n: self.loading[o] for n, o in zip(self.tab_order, old_order)}
                 for item, n in zip(self.tabs.content, self.tab_order):
                     item.text = t("page." + n)
                     try:
@@ -871,35 +1044,118 @@ class PargarApp(toga.App):
         finally:
             self._quiet = False
 
-    def build_page(self, name):
-        """صفحه را (اگر هنوز ساخته نشده) می‌سازد و در ظرف زبانه‌اش می‌گذارد."""
-        page = self.pages.get(name)
-        if page is not None:
-            return page
+    # --- ساختن صفحه‌ها: گام به گام، صفحهٔ باز فوری و بقیه در زمان بیکاری
+    def _start(self, name):
+        b = self._building.get(name)
+        if b is None:
+            page = PAGE_CLASSES[name](self)
+            b = self._building[name] = {"page": page, "gen": page.build(), "cpu": 0.0,
+                                        "t0": __import__("time").perf_counter(), "w0": perf.COUNT["widgets"],
+                                        "chunks": 0}
+        return b
+
+    def _step(self, name, budget_s):
+        """چند گام از ساختن صفحه؛ True یعنی تمام شد."""
         import time
+        b = self._start(name)
         t0 = time.perf_counter()
-        cls = {c.name: c for c in (CalcPage, StrategyPage, MarginPage, FeesPage, JournalPage)}[name]
+        done = False
         try:
-            page = cls(self)
+            while True:
+                next(b["gen"])
+                if time.perf_counter() - t0 >= budget_s:
+                    break
+        except StopIteration:
+            done = True
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             page = Page(self)
             page.box.add(self.ui.label(traceback.format_exc(limit=3), size=11))
+            b["page"] = page
+            done = True
+        b["cpu"] += time.perf_counter() - t0
+        b["chunks"] += 1
+        if done:
+            self._finish(name)
+        return done
+
+    def _finish(self, name):
+        import time
+        b = self._building.pop(name)
+        page = b["page"]
         holder = self.holders[self.tab_order.index(name)]
         page.scroll = holder
         self.pages[name] = page
+        t1 = time.perf_counter()
         holder.content = page.box
         holder.vertical_position = 0
-        self._phase(f"{name}:{(time.perf_counter() - t0) * 1000:.0f}")
-        return page
+        self._stale.discard(name)
+        attach = perf.ms(t1)
+        perf.tab(name, build_ms=b["cpu"] * 1000, attach_ms=attach, wall_ms=perf.ms(b["t0"]),
+                 widgets=perf.COUNT["widgets"] - b["w0"], chunks=b["chunks"])
+        self._phase(f"{name}:{b['cpu'] * 1000 + attach:.0f}")
+        page.after_build()
+
+    def build_page(self, name):
+        """صفحه را همین حالا (هم‌زمان) کامل می‌سازد؛ برای حالت نمایشی و سنجش."""
+        page = self.pages.get(name)
+        if page is not None:
+            return page
+        while not self._step(name, 10.0):
+            pass
+        return self.pages[name]
+
+    def _want(self):
+        """صفحهٔ بعدی برای ساختن: نخست زبانهٔ باز، سپس بقیه به ترتیب (در زمان بیکاری)."""
+        import time
+        if self.page_name not in self.pages:
+            return self.page_name, True
+        if self._ime or self._pending or time.perf_counter() < self._bg_ok_at:
+            return None, False
+        for n in PAGES:
+            if n not in self.pages:
+                return n, False
+        return None, False
+
+    def _pump_soon(self, delay_s: float = 0.0):
+        """تکهٔ بعدی ساختن؛ درخواست فوری (رفتن به زبانه) نوبت دیرتر را کنار می‌گذارد."""
+        if self._pump_on and (delay_s > 0 or not self._pump_delayed):
+            return
+        self._pump_on = True
+        self._pump_delayed = delay_s > 0
+        self._pump_token = getattr(self, "_pump_token", 0) + 1
+        token = self._pump_token
+
+        def go():
+            if token == self._pump_token:
+                self.loop.call_soon(self._pump)
+        if delay_s > 0:
+            self.loop.call_later(delay_s, lambda: PF.after_frame(go))
+        else:
+            PF.after_frame(go)
+
+    def _pump(self):
+        """یک تکه کار ساختن، سپس فرصت رسم فریم و پاسخ به لمس، و تکهٔ بعدی."""
+        import time
+        self._pump_on = False
+        name, urgent = self._want()
+        if name is None:
+            if any(n not in self.pages for n in PAGES):
+                self._pump_soon(0.3)    # کاربر سرگرم است؛ کمی بعد
+            return
+        # زبانهٔ باز: تکه‌های بزرگ (کاربر منتظر است، نشانهٔ بارگذاری می‌چرخد)؛ پس‌زمینه: تکه‌های کوچک
+        done = self._step(name, 0.08 if urgent else 0.012)
+        if done and urgent:
+            self._bg_ok_at = time.perf_counter() + 1.5
+        if any(n not in self.pages for n in PAGES):
+            self._pump_soon(0.05 if (done and not urgent) else 0.0)
 
     def _phase(self, text):
         self._phases = (getattr(self, "_phases", "") + "," + text).lstrip(",")
 
     def rebuild(self):
-        """پس از عوض شدن بازار، نوع قرارداد، واحد پول یا زبان: صفحه‌ها کنار گذاشته می‌شوند
-        و فقط صفحهٔ باز فوراً ساخته می‌شود؛ بقیه نخستین بار که باز شوند. (ساختن آن‌ها در زمان
-        بیکاری در شبیه‌ساز تا ۱٫۵ ثانیه رابط را قفل می‌کرد، پس انجام نمی‌شود.)"""
+        """پس از عوض شدن بازار، نوع قرارداد، واحد پول یا زبان: صفحه‌ها کنار گذاشته می‌شوند؛
+        صفحهٔ باز فوراً (با نشانهٔ بارگذاری) و بقیه گام به گام در زمان بیکاری ساخته می‌شوند."""
         import time
         t0 = time.perf_counter()
         flush_all()     # تایپ نیمه‌کاره پیش از ساختن دوبارهٔ صفحه ذخیره شود
@@ -907,10 +1163,12 @@ class PargarApp(toga.App):
         self.main_window.title = t("app.name")
         self.lang_cmd.text = "EN" if i18n.lang() == "fa" else "فا"
         self.about_cmd.text = t("menu.about")
+        self.perf_cmd.text = t("perf.menu")
         self._sync_shell()
         self._phase(f"shell:{(time.perf_counter() - t0) * 1000:.0f}")
+        self._stale |= set(self.pages)
         self.pages = {}
-        self.build_page(self.page_name)
+        self._building = {}
         idx = self.tab_order.index(self.page_name)
         if self.tabs.current_tab.index != idx:
             self._quiet = True
@@ -918,6 +1176,14 @@ class PargarApp(toga.App):
                 self.tabs.current_tab = idx
             finally:
                 self._quiet = False
+        demo = any((self.demo_preset, getattr(self, "demo_whatif", None), self.demo_switch, self.demo_tap,
+                    self.demo_bench, self.demo_focus, getattr(self, "demo_perf", None)))
+        if demo:
+            self.build_page(self.page_name)
+        else:
+            self._show_loading(self.page_name)
+            self._step(self.page_name, 0.03)    # بخش بالای صفحه از همین فریم
+            self._pump_soon()
         self._run_demo()
 
     def _run_demo(self):
@@ -933,7 +1199,10 @@ class PargarApp(toga.App):
                 sl.value = x
             sp.recalc()
             self.demo_whatif = None
-        if self.demo_switch:
+        if self.demo_perf:
+            self.demo_perf = None
+            self.loop.create_task(self._demo_perf())
+        elif self.demo_switch:
             spec, self.demo_switch = self.demo_switch, None
             self.loop.create_task(self._switch_bench(spec))
         elif self.demo_tap:
@@ -1050,6 +1319,12 @@ class PargarApp(toga.App):
         import time
         self._benching = True
         await asyncio.sleep(2.5)
+        t_wait = time.perf_counter()
+        while any(n not in self.pages for n in PAGES) and time.perf_counter() - t_wait < 15:
+            await asyncio.sleep(0.05)
+        print(f"PARGAR_SWITCH prebuilt_all_ms={(time.perf_counter() - self._t_start) * 1000:.0f} "
+              f"pages={','.join(sorted(self.pages))}", flush=True)
+        await asyncio.sleep(0.5)
         for step in spec.split(","):
             kind, _, val = step.partition(":")
             t0 = time.perf_counter()
@@ -1068,7 +1343,7 @@ class PargarApp(toga.App):
             t_sync = (time.perf_counter() - t0) * 1000
             await self._frames(2)
             t_vis = (time.perf_counter() - t0) * 1000
-            while getattr(self, "_pending", 0) > 0:
+            while getattr(self, "_pending", 0) > 0 or self.page_name not in self.pages:
                 await asyncio.sleep(0.01)
             await self._frames(2)
             t_done = (time.perf_counter() - t0) * 1000
@@ -1115,18 +1390,74 @@ class PargarApp(toga.App):
             self.loop.call_later(1.0, _ready)
 
     def on_tab(self, widget, **kw):
+        """رفتن به زبانه هیچ چیزی را از نو نمی‌سازد؛ اگر صفحه هنوز آماده نیست نشانهٔ بارگذاری
+        دیده می‌شود و ساختنش جلو می‌افتد."""
         if self._quiet:
             return
+        import time
+        t0 = time.perf_counter()
         flush_all()
         try:
             self.page_name = self.tab_order[widget.current_tab.index]
         except Exception:  # noqa: BLE001
             return
-        if self.page_name not in self.pages:
-            self.build_page(self.page_name)
+        name = self.page_name
+        ready = name in self.pages
+        if not ready:
+            if name in self._stale or name not in self._building:
+                self._show_loading(name)
+            self._pump_soon()
+        PF.after_frame(lambda: PF.after_frame(
+            lambda: perf.switch(name + ("" if ready else " (loading)"), perf.ms(t0))))
 
     def defer(self, fn):
         self._later(fn)
+
+    def run_bg(self, name, compute, apply):
+        """compute در رشتهٔ پس‌زمینه، apply روی رشتهٔ رابط. اگر رشته در دسترس نبود هم‌زمان."""
+        import time
+        self._pending += 1
+
+        def work():
+            t0 = time.perf_counter()
+            res = _safe(compute)
+            return res, (time.perf_counter() - t0) * 1000
+
+        def finish(res, cms):
+            t1 = time.perf_counter()
+            try:
+                apply(res)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            finally:
+                self._pending -= 1
+            perf.recalc(name, cms, perf.ms(t1))
+
+        ex = self._get_executor()
+        if ex is None:
+            res, cms = work()
+            finish(res, cms)
+            return
+        fut = self.loop.run_in_executor(ex, work)
+
+        def done(f):
+            try:
+                res, cms = f.result()
+            except Exception as e:  # noqa: BLE001
+                res, cms = e, 0.0
+            finish(res, cms)
+        fut.add_done_callback(done)
+
+    def _get_executor(self):
+        if self._executor is None:
+            import sqlite3
+            # اتصال SQLite میان رشته‌ها فقط در حالت serialized امن است
+            if sqlite3.threadsafety < 3 or (not PF.is_android() and os.environ.get("PARGAR_THREADS") != "1"):
+                self._executor = False
+            else:
+                from concurrent.futures import ThreadPoolExecutor
+                self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pargar-calc")
+        return self._executor or None
 
     def _later(self, fn):
         """کار سنگین پس از رسم فریم بعدی، تا انتخاب کاربر فوراً روی صفحه دیده شود."""
@@ -1189,6 +1520,125 @@ class PargarApp(toga.App):
         jp = self.pages.get("journal")
         if isinstance(jp, JournalPage):
             jp.reload()
+
+    # --- صفحهٔ «عیب‌یابی سرعت» (منوی اصلی)
+    def perf_report(self) -> list[tuple[str, list[tuple[str, str]]]]:
+        from . import __version__
+
+        def f(v):
+            return "—" if v is None else f"{v:,.0f}"
+        ev = perf.EVENTS
+        start = [("Pargar", __version__)]
+        for k, lbl in (("process_to_startup", "process → Python startup"),
+                       ("startup_python", "startup() Python"),
+                       ("startup_first_frame", "startup → first frame"),
+                       ("process_to_first_frame", "process → first frame")):
+            if k in ev:
+                start.append((lbl, f(ev[k])))
+        tabs = []
+        for n in PAGES:
+            d = perf.TABS.get(n)
+            if d:
+                tabs.append((t("page." + n), f"build {f(d.get('build_ms'))} + attach {f(d.get('attach_ms'))}"
+                                             f" · {d.get('widgets', 0)} widgets"))
+            else:
+                tabs.append((t("page." + n), "—"))
+        sw = []
+        for n, v in perf.SWITCH.items():
+            base = n.split(" ")[0]
+            label = t("page." + base) + (" (" + t("common.loading").rstrip("…") + ")" if "(" in n else "")
+            sw.append((label, f"last {f(v[-1])} · max {f(max(v))}"))
+        rc = [(t("page." + n), f"{f(c)} + {f(a)}") for n, (c, a) in perf.RECALC.items()]
+        c = perf.COUNT
+        lay = [("layouts", f(c.get("layouts", 0))), ("set_bounds sent", f(c.get("bounds_set", 0))),
+               ("set_bounds skipped", f(c.get("bounds_skipped", 0))), ("widgets created", f(c.get("widgets", 0))),
+               ("background thread", "yes" if self._get_executor() else "no")]
+        return [(t("perf.startup"), start), (t("perf.tabs"), tabs), (t("perf.switch"), sw or [("—", "")]),
+                (t("perf.recalc"), rc or [("—", "")]), (t("perf.layout"), lay),
+                (t("perf.device"), perf.device_info())]
+
+    def perf_text(self) -> str:
+        out = []
+        for title, rows in self.perf_report():
+            out.append(f"[{title}]")
+            out += [f"{k}: {v}" for k, v in rows]
+        return "\n".join(out)
+
+    def show_perf(self, *_):
+        """گزارش زمان‌ها: هر بخش یک برچسب چندسطری (ویجت کم)، با دکمهٔ آزمون و رونوشت."""
+        ui = self.ui
+        flush_all()
+        body = ui.col(margin=(4, 14, 24, 14))
+        body.add(ui.title(t("perf.title")))
+        body.add(ui.label(t("perf.desc"), size=12, dim=True))
+        status = ui.label("", size=13, dim=True)
+        sections = ui.col()
+
+        def fill():
+            sections.clear()
+            for title, rows in self.perf_report():
+                sections.add(ui.title(title))
+                # برچسب و عدد در یک متن چندسطری، چپ‌به‌راست (اعداد و نام‌های فنی لاتین‌اند)
+                text = "\n".join(f"{k}: {v}" if v else k for k, v in rows)
+                sections.add(toga.Label(text, style=Pack(font_size=12, text_direction=LTR, text_align=LEFT,
+                                                         font_family="monospace")))
+
+        def back(*_):
+            self.main_window.content = self.root
+
+        async def run_test(*_):
+            ui.set_text(status, t("perf.running"))
+            await self.perf_test()
+            fill()
+            ui.set_text(status, "")
+            print("PARGAR_PERF_REPORT\n" + self.perf_text(), flush=True)
+
+        def copy(*_):
+            if PF.copy_text("Pargar performance", self.perf_text()):
+                ui.set_text(status, t("perf.copied"))
+
+        side = (4, 0, 4, 8) if not ui.rtl else (4, 8, 4, 0)
+        body.add(ui.row([ui.button(t("perf.run"), lambda w: self.loop.create_task(run_test()), flex=1),
+                         ui.button(t("perf.copy"), copy, flex=1, margin=side)]))
+        body.add(status)
+        body.add(sections)
+        body.add(ui.button(t("common.back"), back))
+        fill()
+        self._perf_screen = (body, run_test)
+        self.main_window.content = toga.ScrollContainer(content=body, horizontal=False, style=Pack(flex=1))
+
+    async def _demo_perf(self):
+        """CI: آزمون سرعت درون‌برنامه‌ای، سپس صفحهٔ عیب‌یابی برای عکس."""
+        self._benching = True
+        await asyncio.sleep(3.0)
+        self.show_perf()
+        await self._frames(2)
+        await self._perf_screen[1]()
+        await asyncio.sleep(0.5)
+        self._benching = False
+        _ready()
+
+    async def perf_test(self):
+        """همهٔ زبانه‌ها را یکی‌یکی باز می‌کند (تا رسم) و یک محاسبه در هر صفحه انجام می‌دهد."""
+        back_to = self.main_window.content
+        self.main_window.content = self.root
+        await self._frames(2)
+        start = self.page_name
+        for n in PAGES + (start,):
+            self.tabs.current_tab = self.tab_order.index(n)
+            await self._frames(3)
+            while n not in self.pages:
+                await asyncio.sleep(0.02)
+            while self._pending:
+                await asyncio.sleep(0.01)
+            page = self.pages[n]
+            if not isinstance(page, JournalPage):
+                page._run()
+            while self._pending:
+                await asyncio.sleep(0.01)
+            await self._frames(2)
+        self.main_window.content = back_to
+        await self._frames(2)
 
     async def about(self, *_):
         from . import __version__

@@ -1,14 +1,19 @@
-Pargar (پرگار) for Android 0.5.1: typing with the keyboard open and switching market, currency or language are now smooth.
+Pargar (پرگار) for Android 0.5.2: speed release. Switching tabs no longer shows a blank page, and results update without freezing the screen.
 
-**Install / update:** download `Pargar-0.5.1-android.apk` on the phone and open it; it installs over 0.5.0 and keeps your journal and settings. Android 7.0+ (API 24), 64-bit ARM or x86_64. No permissions requested, not even internet.
+**Install / update:** download `Pargar-0.5.2-android.apk` on the phone and open it. It installs over 0.5.1 and keeps your journal and settings. Needs Android 7.0+ (API 24), 64-bit ARM or x86_64. It asks for no permissions, not even internet.
 
 **Fixed**
-- **Keyboard covering the screen.** Tapping a number field no longer pushes the tab bar up over the page and squeezes the form into a thin strip. While the keyboard is open the tab bar and the market/currency pickers step aside, the page fills the space above the keyboard and the field you are typing in (plus a little below it) is scrolled into view. The stray text-selection handle over the tab bar is gone, and the extra gap under the tab bar is removed.
-- **Next / Done on the keyboard.** Number fields use the numeric keyboard; *Next* jumps to the next field and *Done* on the last one closes the keyboard. Leaving a field or closing the keyboard recalculates right away.
-- **Freeze when switching market, currency or language** (1–1.5 s on the test emulator). The app no longer rebuilds all five tabs and the header on every switch: the header and tab bar stay in place and only their labels change, the open tab is rebuilt after the picker has closed, its results fill in a moment later, and the other tabs are built the first time you open them.
+- **Blank page for several seconds when switching tabs.** The cause was the UI toolkit: every small change (one result value, one added row) laid out the whole page again and moved every widget on it. The app built its results row by row, so one recalculation on the Strategy tab sent about 2,000 widget moves to Android. Now:
+  - all changes in one step share a single layout;
+  - widgets that didn't move are left alone, so a recalculation now moves 0 widgets instead of about 2,000;
+  - pages use about 40% fewer widgets (a results table is now two text columns instead of a box and two labels per row);
+  - each tab is built once. After the first screen appears, the other tabs are built in small pieces while the app is idle. Switching tabs only shows or hides a page that already exists, and nothing is rebuilt;
+  - if a tab isn't ready yet, you see "Loading…" with a spinner instead of an empty page.
+- **Calculations run in the background.** Pricing, Greeks, the payoff chart data and journal reads happen off the screen thread. Only the finished results are put on screen, in one batch.
+- **Faster chart.** The chart uses a handful of drawing calls instead of hundreds: profit and loss areas are two shapes, lines are simplified, and the chart is redrawn once per update and only when the data changed.
 
-Everything else is as in 0.5.0: ten markets, 13 display currencies, calculator, strategy builder, margin, fees and trade journal, fully offline.
+**New: Performance screen** (main menu ⋮ → *Performance* / *عیب‌یابی سرعت*). It shows timings measured on your phone: app start, building each tab, tab switches, the last calculation (background + display), layout counts and device info. *Run speed test* opens every tab and recalculates it. *Copy as text* copies the report. Everything stays offline.
 
-**Not yet on Android:** Tools page (IV rank, HV, sizing, parity, roll…), P&L matrix, saved strategies, CSV import.
+Everything else is the same as 0.5.1.
 
-**Signing:** signed with the public sideload key in `android/signing` (not a secret; it only keeps updates installable over earlier versions). Not a Play Store or developer-identity signature.
+**Signing:** signed with the public sideload key in `android/signing`. That key is not a secret: it only lets updates install over earlier versions. It is not a Play Store or developer-identity signature.
