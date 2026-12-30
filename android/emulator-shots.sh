@@ -8,10 +8,9 @@ APP_ID="${APP_ID:-io.github.Arian_Rostaei.Pargar}"
 ACT="$APP_ID/org.beeware.android.MainActivity"
 mkdir -p "$OUT"
 adb wait-for-device
-adb install -r "$APK" || exit 1
-adb shell dumpsys package "$APP_ID" | grep -E "versionName|minSdk|targetSdk" | head -5
-# مجوز اینترنت نباید باشد
-adb shell dumpsys package "$APP_ID" | grep -i "android.permission.INTERNET" && echo "WARNING: INTERNET permission present"
+# پنجرهٔ «Pixel Launcher isn't responding» شبیه‌ساز کند CI نباید روی عکس‌ها بیفتد
+adb shell settings put secure anr_show_background 0
+adb shell settings put global hide_error_dialogs 1
 
 wait_ready() {
   for i in $(seq 1 120); do
@@ -20,6 +19,24 @@ wait_ready() {
   done
   echo "app did not report ready"; return 1
 }
+
+# سنجش نسخهٔ پیشین با همان سناریو (برای مقایسهٔ پیش/پس)؛ سپس نسخهٔ تازه روی آن نصب می‌شود
+if [ -n "${BEFORE_APK:-}" ] && [ -f "$BEFORE_APK" ]; then
+  adb install -r "$BEFORE_APK" && {
+    for spec in "lang=fa" \
+      "lang=fa;market=tse;ccy=native;page=calc;switch=tab:strategy,tab:margin,tab:fees,tab:journal,tab:calc,tab:strategy,tab:journal" \
+      "lang=en;market=us;ccy=native;page=strategy;preset=iron_condor;bench=spot:102.5"; do
+      adb shell am force-stop "$APP_ID"; adb logcat -c
+      adb shell am start -W -n "$ACT" --es pargar_demo "'$spec'"
+      wait_ready
+      adb logcat -d -s python.stdout:I | grep -E "PARGAR_BENCH|PARGAR_SWITCH" | tee -a "$OUT/before-bench.txt"
+    done
+  }
+fi
+adb install -r "$APK" || exit 1
+adb shell dumpsys package "$APP_ID" | grep -E "versionName|minSdk|targetSdk" | head -5
+# مجوز اینترنت نباید باشد
+adb shell dumpsys package "$APP_ID" | grep -i "android.permission.INTERNET" && echo "WARNING: INTERNET permission present"
 
 shot() {
   local name="$1" spec="$2"
@@ -43,9 +60,10 @@ perf_shot() {
   shot "$1" "$2"
   adb logcat -d -s python.stdout:I | sed -n '/PARGAR_PERF_REPORT/,$p' | sed 's/^.*python.stdout: //' > "$OUT/$1.txt"
   adb logcat -d -s python.stdout:I | grep -o "PARGAR_PERF .*" >> "$OUT/perf-events.txt"
+  adb logcat -d -s python.stdout:I | grep -o "PARGAR_PROF .*" >> "$OUT/profile.txt"
   cat "$OUT/$1.txt"
 }
-perf_shot pargar-android-12-en-performance "lang=en;market=tse;ccy=native;page=calc;perf=1"
+perf_shot pargar-android-12-en-performance "lang=en;market=tse;ccy=native;page=calc;profile=fees;perf=1"
 if [ "${PERF_ONLY:-0}" = "1" ]; then
   perf_shot pargar-android-13-fa-performance "lang=fa;market=us;ccy=native;page=strategy;preset=iron_condor;perf=1"
   bench() {

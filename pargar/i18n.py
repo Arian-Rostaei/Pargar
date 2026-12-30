@@ -703,4 +703,5 @@ STRINGS.update({
     "perf.recalc": {"fa": "آخرین محاسبه (پس‌زمینه + نمایش)", "en": "Last recalculation (background + display)"},
     "perf.layout": {"fa": "چیدمان", "en": "Layout"},
     "perf.device": {"fa": "دستگاه", "en": "Device"},
+    "perf.widgets": {"fa": "ساختن ویجت‌ها (تعداد × میانگین)", "en": "Creating widgets (count × average)"},
 })

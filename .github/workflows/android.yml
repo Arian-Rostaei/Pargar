@@ -112,6 +112,8 @@ jobs:
         with:
           name: apk
           path: apk
+      - name: نسخهٔ پیشین برای مقایسه
+        run: mkdir -p before && curl -fsSL -o before/before.apk https://github.com/Arian-Rostaei/Pargar/releases/download/android-v0.5.1/Pargar-0.5.1-android.apk || true
       - name: فعال کردن KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -126,7 +128,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash android/emulator-shots.sh apk/*.apk shots
+          script: BEFORE_APK=before/before.apk bash android/emulator-shots.sh apk/*.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -147,6 +149,8 @@ jobs:
         with:
           name: apk
           path: apk
+      - name: نسخهٔ پیشین برای مقایسه
+        run: mkdir -p before && curl -fsSL -o before/before.apk https://github.com/Arian-Rostaei/Pargar/releases/download/android-v0.5.1/Pargar-0.5.1-android.apk || true
       - name: فعال کردن KVM و cpulimit
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -163,7 +167,7 @@ jobs:
           cores: 2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: Q=$(pgrep -f qemu-system | head -1); echo "qemu pid $Q"; sudo cpulimit -p "$Q" -l 60 -b; PERF_ONLY=1 bash android/emulator-shots.sh apk/*.apk shots-slow
+          script: Q=$(pgrep -f qemu-system | head -1); echo "qemu pid $Q"; sudo cpulimit -p "$Q" -l 60 -b; BEFORE_APK=before/before.apk PERF_ONLY=1 bash android/emulator-shots.sh apk/*.apk shots-slow
       - uses: actions/upload-artifact@v4
         if: always()
         with:

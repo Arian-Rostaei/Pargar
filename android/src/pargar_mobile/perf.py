@@ -25,7 +25,8 @@ COUNT = collections.Counter()       # layouts, bounds_set, bounds_skipped, widge
 EVENTS: dict[str, float] = {}       # نام → میلی‌ثانیه
 TABS: dict[str, dict] = {}          # صفحه → ساختن نخست، شمار ویجت، محاسبهٔ نخست
 SWITCH: dict[str, list] = {}        # صفحه → زمان‌های رفتن به زبانه (تا رسم)
-RECALC: dict[str, tuple] = {}       # صفحه → (محاسبه در پس‌زمینه، اعمال روی رابط)
+RECALC: dict[str, dict] = {}        # صفحه → نخستین/آخرین/بیشترین (محاسبه در پس‌زمینه، اعمال روی رابط)
+WTIME: dict[str, list] = {}         # نوع ویجت → [تعداد، میلی‌ثانیهٔ ساختن]
 LOG: list[str] = []
 
 
@@ -50,7 +51,16 @@ def switch(name: str, value_ms: float):
 
 
 def recalc(name: str, compute_ms: float, apply_ms: float):
-    RECALC[name] = (compute_ms, apply_ms)
+    d = RECALC.get(name)
+    v = (compute_ms, apply_ms)
+    if d is None:
+        RECALC[name] = {"first": v, "last": v, "max": v, "n": 1}
+        _log(f"recalc {name} compute={compute_ms:.0f} apply={apply_ms:.0f} (first)")
+    else:
+        d["last"] = v
+        d["n"] += 1
+        if sum(v) > sum(d["max"]):
+            d["max"] = v
 
 
 def _log(text: str):
@@ -65,6 +75,7 @@ def reset():
     TABS.clear()
     SWITCH.clear()
     RECALC.clear()
+    WTIME.clear()
 
 
 # ---------------------------------------------------------------- چیدمان دسته‌ای
@@ -124,7 +135,11 @@ def install_layout_batching():
 
     def init(self, *a, **kw):
         COUNT["widgets"] += 1
+        t0 = time.perf_counter()
         orig_init(self, *a, **kw)
+        d = WTIME.setdefault(type(self).__name__, [0, 0.0])
+        d[0] += 1
+        d[1] += (time.perf_counter() - t0) * 1000
 
     toga.Widget.refresh = refresh
     toga.Widget.__init__ = init

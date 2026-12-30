@@ -907,6 +907,7 @@ class PargarApp(toga.App):
         self.demo_tap = None
         self.demo_switch = None
         self.demo_perf = None
+        self.demo_profile = None
         if not spec:
             return
         kv = dict(p.split("=", 1) for p in spec.split(";") if "=" in p)
@@ -934,6 +935,7 @@ class PargarApp(toga.App):
         self.demo_tap = kv.get("tap")
         self.demo_switch = kv.get("switch")
         self.demo_perf = kv.get("perf")
+        self.demo_profile = kv.get("profile")
         if kv.get("whatif"):
             self.demo_whatif = [float(x) for x in kv["whatif"].split(",")]
 
@@ -1180,13 +1182,36 @@ class PargarApp(toga.App):
                     self.demo_bench, self.demo_focus, getattr(self, "demo_perf", None)))
         if demo:
             self.build_page(self.page_name)
+            self._pump_soon(0.5)
         else:
             self._show_loading(self.page_name)
             self._step(self.page_name, 0.03)    # بخش بالای صفحه از همین فریم
             self._pump_soon()
         self._run_demo()
 
+    def _profile(self, name):
+        """CI: ساختن یک صفحه زیر cProfile و چاپ پرهزینه‌ترین تابع‌ها در logcat."""
+        import cProfile
+        import io
+        import pstats
+        if name not in PAGES or name in self.pages:
+            return
+        pr = cProfile.Profile()
+        pr.runcall(self.build_page, name)
+        for key in ("tottime", "cumulative"):
+            buf = io.StringIO()
+            pstats.Stats(pr, stream=buf).sort_stats(key).print_stats(30)
+            for line in buf.getvalue().splitlines():
+                if line.strip():
+                    print("PARGAR_PROF " + line, flush=True)
+
     def _run_demo(self):
+        if self.demo_profile:
+            name, self.demo_profile = self.demo_profile, None
+            try:
+                self._profile(name)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
         if self.demo_preset:
             sp = self.build_page("strategy")
             names = list(L.strategy.PRESETS)
@@ -1270,6 +1295,7 @@ class PargarApp(toga.App):
                 orig()
                 times.append((time.perf_counter() - t0) * 1000)
             page.recalc = timed
+            n0 = perf.RECALC.get(page.name, {}).get("n", 0)
             inp.value = ""
             await asyncio.sleep(0.6)
             times.clear()
@@ -1280,10 +1306,15 @@ class PargarApp(toga.App):
                 keys.append((time.perf_counter() - t0) * 1000)
                 await asyncio.sleep(0.08)
             await asyncio.sleep(0.8)
+            while self._pending:
+                await asyncio.sleep(0.02)
             page.recalc = orig
+            d = perf.RECALC.get(page.name, {})
+            last = d.get("last", (0.0, 0.0))
             print(f"PARGAR_BENCH page={self.page_name} market={self.st.market_key} keys={len(keys)} "
                   f"key_ms_avg={sum(keys) / len(keys):.1f} key_ms_max={max(keys):.1f} "
-                  f"recalcs={len(times)} recalc_ms={max(times) if times else 0:.1f}", flush=True)
+                  f"recalcs={d.get('n', 0) - n0} recalc_bg_ms={last[0]:.1f} recalc_apply_ms={last[1]:.1f}",
+                  flush=True)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
         _ready()
@@ -1548,13 +1579,18 @@ class PargarApp(toga.App):
             base = n.split(" ")[0]
             label = t("page." + base) + (" (" + t("common.loading").rstrip("…") + ")" if "(" in n else "")
             sw.append((label, f"last {f(v[-1])} · max {f(max(v))}"))
-        rc = [(t("page." + n), f"{f(c)} + {f(a)}") for n, (c, a) in perf.RECALC.items()]
+        rc = [(t("page." + n), f"first {f(d['first'][0])}+{f(d['first'][1])} · last {f(d['last'][0])}+"
+                               f"{f(d['last'][1])} · max {f(d['max'][0])}+{f(d['max'][1])}")
+              for n, d in perf.RECALC.items()]
+        wt = [(k, f"{n} × {tot / n:.1f} = {f(tot)}") for k, (n, tot) in
+              sorted(perf.WTIME.items(), key=lambda kv: -kv[1][1])[:8] if n]
         c = perf.COUNT
         lay = [("layouts", f(c.get("layouts", 0))), ("set_bounds sent", f(c.get("bounds_set", 0))),
                ("set_bounds skipped", f(c.get("bounds_skipped", 0))), ("widgets created", f(c.get("widgets", 0))),
                ("background thread", "yes" if self._get_executor() else "no")]
         return [(t("perf.startup"), start), (t("perf.tabs"), tabs), (t("perf.switch"), sw or [("—", "")]),
                 (t("perf.recalc"), rc or [("—", "")]), (t("perf.layout"), lay),
+                (t("perf.widgets"), wt or [("—", "")]),
                 (t("perf.device"), perf.device_info())]
 
     def perf_text(self) -> str:
@@ -1624,6 +1660,10 @@ class PargarApp(toga.App):
         self.main_window.content = self.root
         await self._frames(2)
         start = self.page_name
+        t_wait = __import__("time").perf_counter()
+        while any(n not in self.pages for n in PAGES) and perf.ms(t_wait) < 30000:
+            self._pump_soon()
+            await asyncio.sleep(0.05)
         for n in PAGES + (start,):
             self.tabs.current_tab = self.tab_order.index(n)
             await self._frames(3)
