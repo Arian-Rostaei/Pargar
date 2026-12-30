@@ -56,6 +56,16 @@ bench "lang=en;market=us;ccy=native;page=calc;bench=spot:105.25"
 bench "lang=fa;market=tse;ccy=native;page=strategy;preset=iron_condor;bench=spot:10500"
 # صفحه‌کلید نرم‌افزاری حتی با صفحه‌کلید سخت‌افزاری شبیه‌ساز نشان داده شود
 adb shell settings put secure show_ime_with_hard_keyboard 1
+# پنجرهٔ «Pixel Launcher isn't responding» شبیه‌ساز کند CI نباید جلوی زدن روی خانه را بگیرد
+adb shell settings put secure anr_show_background 0
+ensure_front() {
+  for i in 1 2 3 4 5; do
+    if adb shell dumpsys window | grep -E "mCurrentFocus" | grep -q "$APP_ID"; then return 0; fi
+    echo "focus is elsewhere, closing system dialogs"
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+    sleep 2
+  done
+}
 # عکس با صفحه‌کلید باز: برنامه جای خانه را می‌گوید، adb روی آن می‌زند
 kbd_shot() {
   local name="$1" spec="$2"
@@ -67,6 +77,10 @@ kbd_shot() {
   local xy
   xy=$(adb logcat -d -s python.stdout:I | grep -o "PARGAR_TAP [0-9]* [0-9]*" | tail -1 | cut -d" " -f2,3)
   echo "tap at: $xy"
+  ensure_front
+  # برنامه تازه باز شده و هنوز لمسی نشده؛ یک لمس بی‌اثر روی نوار عنوان حالت لمسی را روشن می‌کند
+  adb shell input tap 540 190
+  sleep 1
   if [ -n "$xy" ]; then adb shell input tap $xy; fi
   sleep 3
   adb exec-out screencap -p > "$OUT/$name.png"
