@@ -99,7 +99,7 @@ def main():
         app.show_perf()
         await app._perf_screen[1]()
         txt = app.perf_text()
-        if "build" not in txt:
+        if "widgets" not in txt:
             errors.append("perf report missing tab timings")
         app.main_window.content = app.root
         # محاسبه در رشتهٔ پس‌زمینه نتیجه را روی صفحه می‌گذارد

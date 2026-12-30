@@ -180,6 +180,27 @@ def install_android():
         orig_bounds(self, x, y, width, height)
     B.Widget.set_bounds = set_bounds
 
+    # آیکون زبانه‌ها: Toga با افزودن هر زبانه همهٔ منو را از نو می‌سازد و هر بار همهٔ PNGها را
+    # دوباره به Drawable تبدیل می‌کند (۱+۲+…+۵ بار)؛ هر آیکون یک بار تبدیل و نگه داشته می‌شود
+    try:
+        import toga
+        from toga_android.widgets import optioncontainer as OC
+        cache = {}
+
+        def set_option_icon(self, index, icon):
+            option = self.options[index]
+            option.icon = icon
+            if option.menu_item:
+                if icon is None:
+                    icon = toga.Icon.OPTION_CONTAINER_DEFAULT_TAB_ICON
+                hit = cache.get(id(icon))
+                if hit is None or hit[0] is not icon:
+                    hit = cache[id(icon)] = (icon, icon._impl.as_drawable(self, 32))
+                option.menu_item.setIcon(hit[1])
+        OC.OptionContainer.set_option_icon = set_option_icon
+    except Exception:  # noqa: BLE001
+        pass
+
     def _get_container(self):
         return self._container
 

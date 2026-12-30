@@ -700,7 +700,7 @@ STRINGS.update({
     "perf.copy": {"fa": "رونوشت متن", "en": "Copy as text"},
     "perf.copied": {"fa": "رونوشت شد", "en": "Copied"},
     "perf.startup": {"fa": "شروع برنامه", "en": "App start"},
-    "perf.tabs": {"fa": "ساختن هر زبانه (نخستین بار)", "en": "Building each tab (first time)"},
+    "perf.tabs": {"fa": "ساختن هر زبانه، نخستین بار (ساختن + وصل)", "en": "Building each tab, first time (build + attach)"},
     "perf.switch": {"fa": "رفتن به زبانه (تا نمایش)", "en": "Switching tabs (until shown)"},
     "perf.recalc": {"fa": "آخرین محاسبه (پس‌زمینه + نمایش)", "en": "Last recalculation (background + display)"},
     "perf.layout": {"fa": "چیدمان", "en": "Layout"},

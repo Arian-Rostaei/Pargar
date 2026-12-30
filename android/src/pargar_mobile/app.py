@@ -1648,7 +1648,7 @@ class PargarApp(toga.App):
         for n in PAGES:
             d = perf.TABS.get(n)
             if d:
-                tabs.append((t("page." + n), f"build {f(d.get('build_ms'))} + attach {f(d.get('attach_ms'))}"
+                tabs.append((t("page." + n), f"{f(d.get('build_ms'))} + {f(d.get('attach_ms'))}"
                                              f" · {d.get('widgets', 0)} widgets"))
             else:
                 tabs.append((t("page." + n), "—"))
@@ -1693,9 +1693,9 @@ class PargarApp(toga.App):
             for title, rows in self.perf_report():
                 sections.add(ui.title(title))
                 # برچسب و عدد در یک متن چندسطری، چپ‌به‌راست (اعداد و نام‌های فنی لاتین‌اند)
-                text = "\n".join(f"{k}: {v}" if v else k for k, v in rows)
+                text = "\n".join(L.wrap_text(f"{k}: {v}" if v else k, ui.content_w, 12.5 * PT) for k, v in rows)
                 sections.add(toga.Label(text, style=Pack(font_size=12, text_direction=LTR, text_align=LEFT,
-                                                         font_family="monospace")))
+                                                         font_family=self.font)))
 
         def back(*_):
             self.main_window.content = self.root
